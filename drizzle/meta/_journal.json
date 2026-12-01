@@ -113,6 +113,13 @@
       "when": 1792505600000,
       "tag": "0015_live_shared_shopping_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792505700000,
+      "tag": "0016_youtube_learning_channels",
+      "breakpoints": true
     }
   ]
 }

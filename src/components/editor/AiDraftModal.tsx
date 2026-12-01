@@ -20,6 +20,10 @@ import {
   Layers,
   ChefHat,
   ExternalLink,
+  Video,
+  ListVideo,
+  Clock,
+  Subtitles,
 } from 'lucide-react';
 import type { AiRecipeDraftPayload } from '@/lib/ai/recipeDraftGenerator';
 
@@ -112,11 +116,50 @@ const EXTERNAL_RECIPE_PORTALS = [
   },
 ];
 
+interface YoutubePreviewData {
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  channelTitle: string;
+  channelId: string;
+  durationSeconds: number;
+  thumbnailUrl: string;
+  chapters: Array<{ timestamp: string; seconds: number; label: string }>;
+  transcriptChars: number;
+  transcriptLanguage: string | null;
+  transcriptSource: 'MANUAL' | 'ASR' | 'NONE';
+  hasUsableTranscript: boolean;
+  descriptionSnippet: string;
+  alreadyImported: boolean;
+  existingRecipeId: number | null;
+}
+
+interface YoutubeFeedVideoItem {
+  videoId: string;
+  title: string;
+  url: string;
+  publishedAt: string;
+  channelTitle: string;
+  thumbnailUrl: string;
+  alreadyImported: boolean;
+  previousStatus: string | null;
+  existingRecipeId: number | null;
+}
+
+interface YoutubeGeneratedMeta {
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  channelTitle: string;
+  extractMethod: 'TRANSCRIPT' | 'GEMINI_VIDEO' | 'DESCRIPTION';
+  isCookingVideo: boolean;
+}
+
 export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: AiDraftModalProps) {
   const router = useRouter();
 
-  // Tabs: TITLE | URL | BATCH
-  const [activeTab, setActiveTab] = useState<'TITLE' | 'URL' | 'BATCH'>('URL');
+  // Tabs: TITLE | URL | YOUTUBE | BATCH
+  const [activeTab, setActiveTab] = useState<'TITLE' | 'URL' | 'YOUTUBE' | 'BATCH'>('URL');
 
   // Inputs
   const [dishTitle, setDishTitle] = useState('');
@@ -126,6 +169,18 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
   const [role, setRole] = useState<'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL'>('MAIN');
   const [region, setRegion] = useState('Toàn quốc');
   const [styleNotes, setStyleNotes] = useState('');
+
+  // YouTube tab states
+  const [ytSubMode, setYtSubMode] = useState<'SINGLE' | 'FEED'>('SINGLE');
+  const [ytVideoUrl, setYtVideoUrl] = useState('');
+  const [ytFeedUrl, setYtFeedUrl] = useState('');
+  const [ytLoadingPreview, setYtLoadingPreview] = useState(false);
+  const [ytPreview, setYtPreview] = useState<YoutubePreviewData | null>(null);
+  const [ytGeminiAvailable, setYtGeminiAvailable] = useState(false);
+  const [ytFeedTitle, setYtFeedTitle] = useState('');
+  const [ytFeedVideos, setYtFeedVideos] = useState<YoutubeFeedVideoItem[]>([]);
+  const [ytSelectedUrls, setYtSelectedUrls] = useState<string[]>([]);
+  const [ytGeneratedMeta, setYtGeneratedMeta] = useState<YoutubeGeneratedMeta | null>(null);
 
   // States
   const [loading, setLoading] = useState(false);
@@ -137,14 +192,194 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
     name: string;
     role: string;
   }> | null>(null);
+  const [batchSkipped, setBatchSkipped] = useState<string[]>([]);
   const [batchErrors, setBatchErrors] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  const loadYoutubeFeed = async (targetUrl?: string) => {
+    const feedTarget = (targetUrl ?? ytFeedUrl).trim();
+    if (!feedTarget) {
+      setErrorMsg('Vui lòng dán đường dẫn Playlist, Kênh (@tenkenh) hoặc URL của kênh YouTube.');
+      return;
+    }
+    setErrorMsg(null);
+    setYtLoadingPreview(true);
+    setYtFeedVideos([]);
+    setYtSelectedUrls([]);
+
+    try {
+      const res = await fetch('/api/ai/youtube-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'LOAD_FEED',
+          feedUrl: feedTarget,
+          limit: 15,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Không thể tải danh sách video YouTube.');
+      }
+      const videos: YoutubeFeedVideoItem[] = data.videos || [];
+      setYtFeedTitle(data.feedTitle || 'Danh sách video YouTube');
+      setYtFeedVideos(videos);
+      // Tự động chọn sẵn tối đa 3 video chưa học đầu tiên để biên tập viên thao tác nhanh
+      const autoSelected = videos
+        .filter((v) => !v.alreadyImported)
+        .slice(0, 3)
+        .map((v) => v.url);
+      setYtSelectedUrls(autoSelected);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi tải danh sách video YouTube.');
+    } finally {
+      setYtLoadingPreview(false);
+    }
+  };
+
+  const handlePreviewYoutubeVideo = async () => {
+    const target = ytVideoUrl.trim();
+    if (!target) {
+      setErrorMsg('Vui lòng dán đường link Video YouTube trước khi kiểm tra.');
+      return;
+    }
+
+    // Nếu người dùng dán link playlist/kênh vào ô 1 Video -> tự chuyển sang chế độ Playlist/Kênh
+    if (
+      target.includes('/playlist?') ||
+      target.includes('/@') ||
+      target.includes('/channel/')
+    ) {
+      setYtSubMode('FEED');
+      setYtFeedUrl(target);
+      await loadYoutubeFeed(target);
+      return;
+    }
+
+    setErrorMsg(null);
+    setYtLoadingPreview(true);
+    setYtPreview(null);
+
+    try {
+      const res = await fetch('/api/ai/youtube-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'PREVIEW_VIDEO',
+          videoUrl: target,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Không thể kiểm tra video YouTube.');
+      }
+      setYtPreview(data.video || null);
+      setYtGeminiAvailable(Boolean(data.geminiVideoFallbackAvailable));
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi kiểm tra video YouTube.');
+    } finally {
+      setYtLoadingPreview(false);
+    }
+  };
+
+  const toggleYtFeedVideo = (url: string) => {
+    setYtSelectedUrls((prev) => {
+      if (prev.includes(url)) {
+        return prev.filter((item) => item !== url);
+      }
+      if (prev.length >= 6) {
+        setErrorMsg('Mỗi lượt học hàng loạt hỗ trợ tối đa 6 video để đảm bảo chất lượng chi tiết.');
+        return prev;
+      }
+      setErrorMsg(null);
+      return [...prev, url];
+    });
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (activeTab === 'YOUTUBE') {
+      if (ytSubMode === 'FEED') {
+        if (ytSelectedUrls.length === 0) {
+          setErrorMsg('Vui lòng tải danh sách và tích chọn ít nhất 1 video (tối đa 6 video).');
+          return;
+        }
+        const selectedPayload = ytFeedVideos
+          .filter((v) => ytSelectedUrls.includes(v.url))
+          .slice(0, 6)
+          .map((v) => ({ url: v.url, title: v.title }));
+
+        setLoading(true);
+        try {
+          const res = await fetch('/api/ai/youtube-extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'BATCH_SAVE_DRAFTS',
+              videos: selectedPayload,
+              role,
+              region,
+              styleNotes: styleNotes.trim(),
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || 'Không thể học hàng loạt video YouTube lúc này.');
+          }
+          setBatchResults(data.createdRecipes || []);
+          setBatchSkipped(data.skipped || []);
+          setBatchErrors(data.errors || []);
+          if (onBatchSaved) onBatchSaved();
+        } catch (err: unknown) {
+          setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi học danh sách video YouTube.');
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (!ytVideoUrl.trim()) {
+        setErrorMsg('Vui lòng dán đường link video YouTube cần học công thức.');
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await fetch('/api/ai/youtube-extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'GENERATE_DRAFT',
+            videoUrl: ytVideoUrl.trim(),
+            role,
+            region,
+            styleNotes: styleNotes.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Không thể học công thức từ video YouTube này.');
+        }
+        setGeneratedDraft(data.draft);
+        setYtGeneratedMeta({
+          videoId: data.videoMeta?.videoId || '',
+          canonicalUrl: data.videoMeta?.canonicalUrl || ytVideoUrl.trim(),
+          title: data.videoMeta?.title || data.draft?.name || '',
+          channelTitle: data.videoMeta?.channelTitle || 'Kênh YouTube Ẩm thực',
+          extractMethod: data.extractMethod || 'TRANSCRIPT',
+          isCookingVideo: data.isCookingVideo !== false,
+        });
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi kết nối trích xuất video YouTube.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     if (activeTab === 'TITLE' && !dishTitle.trim()) {
       setErrorMsg('Vui lòng nhập tên món ăn.');
@@ -186,6 +421,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
         }
 
         setBatchResults(data.createdRecipes || []);
+        setBatchSkipped([]);
         setBatchErrors(data.errors || []);
         if (onBatchSaved) onBatchSaved();
       } catch (err: unknown) {
@@ -218,6 +454,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
       }
 
       const data = await res.json();
+      setYtGeneratedMeta(null);
       setGeneratedDraft(data.draft);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi kết nối tới Trợ lý AI.');
@@ -237,6 +474,31 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
     setSavingDirectly(true);
     setErrorMsg(null);
     try {
+      if (activeTab === 'YOUTUBE') {
+        const res = await fetch('/api/ai/youtube-extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'SAVE_SINGLE_DRAFT',
+            draft: generatedDraft,
+            videoUrl: ytGeneratedMeta?.canonicalUrl || ytVideoUrl.trim(),
+            extractMethod: ytGeneratedMeta?.extractMethod || 'TRANSCRIPT',
+            videoMeta: ytGeneratedMeta,
+            role: generatedDraft?.role || role,
+            region,
+            styleNotes: styleNotes.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Không thể lưu bản nháp YouTube.');
+        }
+        if (onBatchSaved) onBatchSaved();
+        onClose();
+        router.push(`/editor/recipes/${data.recipeId}`);
+        return;
+      }
+
       const res = await fetch('/api/ai/recipe-draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -301,7 +563,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
 
         {/* Mode Switcher Tabs */}
         {!generatedDraft && !batchResults && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-stone-100 p-1.5 rounded-2xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-stone-100 p-1.5 rounded-2xl">
             <button
               type="button"
               onClick={() => {
@@ -315,7 +577,23 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
               }`}
             >
               <Globe className="w-4 h-4 text-amber-600" />
-              <span>Nhập từ Link Web / Bài viết</span>
+              <span>Link Web / Bài viết</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('YOUTUBE');
+                setErrorMsg(null);
+              }}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                activeTab === 'YOUTUBE'
+                  ? 'bg-white text-rose-700 shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Video className="w-4 h-4 text-rose-600" />
+              <span>Từ YouTube</span>
             </button>
 
             <button
@@ -331,7 +609,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
               }`}
             >
               <Layers className="w-4 h-4 text-emerald-600" />
-              <span>Nạp hàng loạt (Tăng kho món)</span>
+              <span>Nạp hàng loạt</span>
             </button>
 
             <button
@@ -347,7 +625,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
               }`}
             >
               <ChefHat className="w-4 h-4 text-stone-600" />
-              <span>Soạn từ Tên món</span>
+              <span>Từ Tên món</span>
             </button>
           </div>
         )}
@@ -399,6 +677,15 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
               ))}
             </div>
 
+            {batchSkipped.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-900 space-y-1">
+                <p className="font-bold">Video đã bỏ qua ({batchSkipped.length}):</p>
+                {batchSkipped.map((s, idx) => (
+                  <p key={idx}>• {s}</p>
+                ))}
+              </div>
+            )}
+
             {batchErrors.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
                 <p className="font-bold">Một số mục gặp lỗi:</p>
@@ -413,6 +700,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                 type="button"
                 onClick={() => {
                   setBatchResults(null);
+                  setBatchSkipped([]);
                   setBatchErrors([]);
                   setBatchText('');
                 }}
@@ -509,6 +797,229 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                   />
                 </div>
               </>
+            )}
+
+            {activeTab === 'YOUTUBE' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 bg-rose-50/70 p-1.5 rounded-2xl border border-rose-200/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYtSubMode('SINGLE');
+                      setErrorMsg(null);
+                    }}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+                      ytSubMode === 'SINGLE'
+                        ? 'bg-white text-rose-800 shadow-xs'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    <Video className="w-4 h-4 text-rose-600" />
+                    <span>1 Video YouTube</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYtSubMode('FEED');
+                      setErrorMsg(null);
+                    }}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+                      ytSubMode === 'FEED'
+                        ? 'bg-white text-rose-800 shadow-xs'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    <ListVideo className="w-4 h-4 text-rose-600" />
+                    <span>Playlist / Kênh YouTube</span>
+                  </button>
+                </div>
+
+                {ytSubMode === 'SINGLE' ? (
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="ytSingleUrlInput" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                        Đường link Video YouTube (hỗ trợ watch?v=, youtu.be/, Shorts)
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          id="ytSingleUrlInput"
+                          type="url"
+                          value={ytVideoUrl}
+                          onChange={(e) => setYtVideoUrl(e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."
+                          className="flex-1 px-4 py-2.5 rounded-2xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-rose-500 text-sm text-stone-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={handlePreviewYoutubeVideo}
+                          disabled={ytLoadingPreview}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-colors disabled:opacity-50 shrink-0"
+                        >
+                          {ytLoadingPreview ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Subtitles className="w-4 h-4" />
+                          )}
+                          <span>{ytLoadingPreview ? 'Đang đọc...' : 'Kiểm tra phụ đề'}</span>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-stone-500 mt-1">
+                        Ưu tiên đọc phụ đề tiếng Việt & mục lục thời gian trong video; nếu video chưa có phụ đề, hệ thống tự động gọi Gemini AI xem video để học lộ trình nấu.
+                      </p>
+                    </div>
+
+                    {ytPreview && (
+                      <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
+                        <div className="flex flex-col sm:flex-row gap-3">
+                          <img
+                            src={ytPreview.thumbnailUrl}
+                            alt={ytPreview.title}
+                            className="w-full sm:w-36 h-24 object-cover rounded-xl bg-stone-200 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <p className="text-sm font-bold text-stone-900 line-clamp-2">
+                              {ytPreview.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-600">
+                              <span className="font-semibold text-stone-800">{ytPreview.channelTitle}</span>
+                              {ytPreview.durationSeconds > 0 && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  {Math.max(1, Math.round(ytPreview.durationSeconds / 60))} phút
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {ytPreview.hasUsableTranscript ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                                  Có phụ đề {ytPreview.transcriptLanguage === 'vi' ? 'tiếng Việt' : ytPreview.transcriptLanguage || ''} ({ytPreview.transcriptChars} ký tự)
+                                </span>
+                              ) : ytGeminiAvailable ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[11px] font-bold">
+                                  Không có phụ đề — Sẽ dùng Gemini AI xem video
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold">
+                                  Dùng mô tả & mục lục ({ytPreview.chapters.length} mốc)
+                                </span>
+                              )}
+                              {ytPreview.alreadyImported && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-bold">
+                                  Đã từng học trước đó
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {ytPreview.chapters.length > 0 && (
+                          <div className="pt-1 border-t border-stone-200/70">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+                              Mốc lộ trình phát hiện trong video ({ytPreview.chapters.length}):
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ytPreview.chapters.slice(0, 6).map((ch, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2 py-0.5 rounded-md bg-white border border-stone-200 text-[11px] text-stone-700"
+                                >
+                                  <strong className="text-rose-700">{ch.timestamp}</strong> {ch.label}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="ytFeedUrlInput" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                        Link Playlist, Trang Kênh (@tenkenh / /channel/UC...) hoặc 1 Video của kênh
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          id="ytFeedUrlInput"
+                          type="text"
+                          value={ytFeedUrl}
+                          onChange={(e) => setYtFeedUrl(e.target.value)}
+                          placeholder="https://www.youtube.com/@... hoặc https://www.youtube.com/playlist?list=..."
+                          className="flex-1 px-4 py-2.5 rounded-2xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-rose-500 text-sm text-stone-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => loadYoutubeFeed()}
+                          disabled={ytLoadingPreview}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-colors disabled:opacity-50 shrink-0"
+                        >
+                          {ytLoadingPreview ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <ListVideo className="w-4 h-4" />
+                          )}
+                          <span>{ytLoadingPreview ? 'Đang tải...' : 'Tải danh sách video'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {ytFeedVideos.length > 0 && (
+                      <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-stone-800">
+                            {ytFeedTitle} ({ytFeedVideos.length} video mới nhất)
+                          </span>
+                          <span className="font-semibold text-rose-700">
+                            Đã chọn {ytSelectedUrls.length} / 6 video
+                          </span>
+                        </div>
+                        <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                          {ytFeedVideos.map((vid) => {
+                            const checked = ytSelectedUrls.includes(vid.url);
+                            return (
+                              <label
+                                key={vid.videoId}
+                                className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition-colors ${
+                                  checked
+                                    ? 'bg-rose-50/70 border-rose-300'
+                                    : 'bg-white border-stone-200 hover:bg-stone-100/70'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleYtFeedVideo(vid.url)}
+                                  className="w-4 h-4 accent-rose-600 shrink-0"
+                                />
+                                <img
+                                  src={vid.thumbnailUrl}
+                                  alt={vid.title}
+                                  className="w-16 h-10 object-cover rounded-lg bg-stone-200 shrink-0"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs font-semibold text-stone-900 line-clamp-1">
+                                    {vid.title}
+                                  </p>
+                                  <div className="flex items-center gap-2 text-[10px] text-stone-500">
+                                    {vid.publishedAt && (
+                                      <span>{new Date(vid.publishedAt).toLocaleDateString('vi-VN')}</span>
+                                    )}
+                                    {vid.alreadyImported && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                        Đã học
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             {activeTab === 'BATCH' && (
@@ -644,6 +1155,10 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                 <span>
                   {loading
                     ? 'Đang trích xuất & biên soạn...'
+                    : activeTab === 'YOUTUBE'
+                    ? ytSubMode === 'FEED'
+                      ? `Học & Tạo bản nháp (${ytSelectedUrls.length} video)`
+                      : 'Học lộ trình & Biên soạn từ Video'
                     : activeTab === 'URL'
                     ? 'Trích xuất Công thức từ Nguồn'
                     : activeTab === 'BATCH'
@@ -656,12 +1171,34 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
         ) : (
           /* Draft Preview Section */
           <div className="space-y-6">
-            <div className="bg-stone-50 p-5 rounded-2xl border border-stone-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold text-xs inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Bản nháp AI: {generatedDraft.role}
+            {ytGeneratedMeta && !ytGeneratedMeta.isCookingVideo && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Cảnh báo nội dung:</strong> AI nhận thấy video này có thể không phải hướng dẫn nấu ăn chi tiết. Vui lòng kiểm tra kỹ nguyên liệu & các bước trước khi lưu.
                 </span>
+              </div>
+            )}
+
+            <div className="bg-stone-50 p-5 rounded-2xl border border-stone-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold text-xs inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Bản nháp AI: {generatedDraft.role}
+                  </span>
+                  {ytGeneratedMeta && (
+                    <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-semibold text-xs inline-flex items-center gap-1.5">
+                      <Video className="w-3.5 h-3.5" />
+                      {ytGeneratedMeta.channelTitle} ·{' '}
+                      {ytGeneratedMeta.extractMethod === 'TRANSCRIPT'
+                        ? 'Phụ đề YouTube'
+                        : ytGeneratedMeta.extractMethod === 'GEMINI_VIDEO'
+                        ? 'Gemini Xem Video'
+                        : 'Mô tả & Mục lục'}
+                    </span>
+                  )}
+                </div>
                 <span className="text-xs text-stone-500 font-medium">
                   {generatedDraft.prepTimeMinutes + generatedDraft.cookTimeMinutes} phút · Khẩu phần {generatedDraft.baseServings} người
                 </span>
@@ -725,7 +1262,10 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-stone-200">
               <button
                 type="button"
-                onClick={() => setGeneratedDraft(null)}
+                onClick={() => {
+                  setGeneratedDraft(null);
+                  setYtGeneratedMeta(null);
+                }}
                 className="px-4 py-2 rounded-xl text-stone-600 hover:bg-stone-100 text-xs font-semibold"
               >
                 ← Tạo lại món khác

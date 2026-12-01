@@ -1,17 +1,17 @@
-# ĂN GÌ MOM — Hiện trạng dự án (cập nhật 22/11/2026)
+# ĂN GÌ MOM — Hiện trạng dự án (cập nhật 01/12/2026)
 
 > Tài liệu này dùng để nạp cho chatbot/AI trợ lý, giúp nó nắm tình trạng thật của website trước khi đề xuất việc tiếp theo.
-> Nguồn: đọc trực tiếp mã nguồn trong `src/`, `drizzle/`, các file Docker và `docs/` tại nhánh `main` (`https://github.com/junnyken/aigimomoi.git`, commits `0cdd791`, `8703701`, `e9cceda`).
+> Nguồn: đọc trực tiếp mã nguồn trong `src/`, `drizzle/`, các file Docker và `docs/` tại nhánh `main` (`https://github.com/junnyken/aigimomoi.git`).
 > Quy ước: **[đã kiểm]** = đã xác minh bằng lệnh hoặc đọc code hôm nay · **[theo docs]** = do tài liệu dự án tự ghi, chưa chạy lại để xác nhận.
 
 ---
 
 ## 1. Tóm tắt nhanh
 
-- **Sản phẩm:** nền tảng Bếp Việt & Dinh dưỡng Gia đình chuẩn Viện Dinh Dưỡng Quốc Gia: AI quét ảnh bữa ăn / tủ lạnh / nhãn bao bì kèm giọng nói tiếng Việt → Tính Kcal & TDEE chuẩn Châu Á → Ghép mâm cơm 4 ô & Chia khẩu phần 2–5 thành viên → Giỏ đi chợ đồng bộ PostgreSQL 24h & Trừ đồ Tủ lạnh tự động → Cooking Mode rảnh tay → Visual Food Diary & Điểm Đĩa Harvard.
-- **Tiến độ hoàn thành:** Đã đóng toàn bộ **P0 → P7 (`AG-00` → `AG-41`)**, **Phase R (`R0` → `R8`)** và **Phase U (`U0` → `U5`: Competitor Upgrade & Family Nutrition Ecosystem)** **[đã kiểm]**. Còn lại `P8` (thanh toán/thu phí trực tuyến `R9–R10`) chủ động chờ dữ liệu vận hành & pháp nhân.
+- **Sản phẩm:** nền tảng Bếp Việt & Dinh dưỡng Gia đình chuẩn Viện Dinh Dưỡng Quốc Gia: AI quét ảnh bữa ăn / tủ lạnh / nhãn bao bì kèm giọng nói tiếng Việt → Tính Kcal & TDEE chuẩn Châu Á → Ghép mâm cơm 4 ô & Chia khẩu phần 2–5 thành viên → Giỏ đi chợ đồng bộ PostgreSQL 24h & Trừ đồ Tủ lạnh tự động → Cooking Mode rảnh tay → Visual Food Diary & Điểm Đĩa Harvard + **Học công thức theo lộ trình từ Kênh YouTube Ẩm thực**.
+- **Tiến độ hoàn thành:** Đã đóng toàn bộ **P0 → P7 (`AG-00` → `AG-41`)**, **Phase R (`R0` → `R8`)** và **Phase U (`U0` → `U6`: Competitor Upgrade & YouTube Culinary Learning Engine)** **[đã kiểm]**. Còn lại `P8` (thanh toán/thu phí trực tuyến `R9–R10`) chủ động chờ dữ liệu vận hành & pháp nhân.
 - **Nội dung & Từ điển:** ~60+ món chính/món nước/chay/giảm cân/gym + 5 công thức nước chấm gia truyền + ~185–195 nguyên liệu FCT + **167 món hàng quán/ăn sáng/trà sữa Việt Nam** (`vietnameseEatingOutCatalog.ts`) **[đã kiểm]**. Công thức seed giữ `isCookTested: false` minh bạch theo D23.
-- **Code & Kiểm thử:** `tsc --noEmit` exit `0`, `npm run lint` `0 errors`, `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`), và `next build` thành công trên **Next.js `16.4.6`** tạo **87/87 trang tĩnh** **[đã kiểm]**. Nhánh `main` đã đẩy đầy đủ lên `origin/main` (`junnyken/aigimomoi.git`).
+- **Code & Kiểm thử:** `tsc --noEmit` exit `0`, `npm run lint` `0 errors`, `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`), và `next build` thành công trên **Next.js `16.4.6`** tạo **90/90 trang tĩnh** **[đã kiểm]**. Nhánh `main` đã đẩy đầy đủ lên `origin/main` (`junnyken/aigimomoi.git`).
 
 ---
 
@@ -22,7 +22,7 @@
 | Framework | Next.js **16.4.6** App Router (Turbopack, Cache Components & Partial Prefetching), React 19.3, TypeScript | `proxy.ts` Node runtime |
 | UI & Media | Tailwind CSS v4 + `lucide-react` + `WakeLock API` + `SpeechSynthesis` / `SpeechRecognition` (`vi-VN`) + Web Audio API | Tự nén ảnh client-side |
 | Form/validate | Tự viết có cấu trúc + kiểm tra MIME/magic bytes/SSRF/CSRF server-side | Không có Zod |
-| DB | PostgreSQL 16 + Drizzle ORM 0.45, **16 file SQL migration (`drizzle/0000` → `0015`, 24 bảng)** | Auto-apply via `autoBootstrap.ts` + `migrate_production.js` |
+| DB | PostgreSQL 16 + Drizzle ORM 0.45, **17 file SQL migration (`drizzle/0000` → `0016`, 26 bảng)** | Auto-apply via `autoBootstrap.ts` + `migrate_production.js` |
 | Đăng nhập | Scrypt hash + HMAC-SHA256 cookie `HttpOnly` có `sessionVersion` thu hồi phiên tức thì (`AUTH_SECRET` fail-closed) | Vai trò: `ADMIN`, `EDITOR`, `COOK` |
 | Lưu ảnh | Adapter Cloudflare R2 / S3 hoặc ổ đĩa local (`/uploads/recipes`, `/uploads/feedback`, `/uploads/diary`) | `src/lib/storage/` |
 | Email | Native Node.js TLS SMTP Mắt Bão (`mailer.ts`) / Resend + dev mock fallback | Đặt lại mật khẩu HMAC 15p |
@@ -45,7 +45,7 @@
 | P6 | Dinh dưỡng: đối chiếu FCT, tính Kcal/Macro, nhật ký bữa ăn & tổng kết ngày | AG-35 → 38 | Đã đóng |
 | P7 | Mở rộng catalog (món nước, chay, đồ uống, tráng miệng), Tủ lạnh `/tu-lanh`, Kế hoạch 7 ngày | AG-39 → 41 | Đã đóng |
 | R0–R8 | Secret fail-closed, Data Honesty, Core & E2E CI, Drizzle 11/11, Đăng ký, Quên mật khẩu/SMTP, Chợ công thức & Gating | R0 → R8 | Đã đóng |
-| **Phase U** | **Next.js `16.4.6`, Cooksnap & đơn vị bếp nhà, đa timer/WakeLock/TTS, AI Scanner 3 chế độ + giọng nói VN, Visual Food Diary + 167 hàng quán VN, Hồ sơ gia đình 2–5 người + Guardrail bệnh lý, Giỏ đi chợ live 24h & Trừ đồ Tủ lạnh** | **U0 → U5** | **Đã đóng (22/11/2026)** |
+| **Phase U** | **Next.js `16.4.6`, Cooksnap & đơn vị bếp nhà, đa timer/WakeLock/TTS, AI Scanner 3 chế độ + giọng nói VN, Visual Food Diary + 167 hàng quán VN, Hồ sơ gia đình 2–5 người + Guardrail bệnh lý, Giỏ đi chợ live 24h & Học công thức từ Kênh YouTube** | **U0 → U6** | **Đã đóng (01/12/2026)** |
 | P8 | Kinh doanh & thanh toán trực tuyến (`R9–R10`) | — | Chờ dữ liệu thật & pháp nhân |
 
 ---
@@ -71,7 +71,7 @@
 
 ## 5. Khu biên tập/quản trị (`/editor/*`, cần vai trò EDITOR/ADMIN)
 
-`/editor/recipes` (danh sách + tạo/sửa công thức có cấu trúc, nút "Soạn bằng AI"), `/editor/recipes/review` (hàng đợi duyệt bài cộng đồng), `/editor/ingredients` (từ điển nguyên liệu), `/editor/taxonomies` (phân loại), `/editor/reports` (báo cáo vi phạm, gỡ bài), `/editor/feedbacks` (duyệt phản hồi "đã nấu").
+`/editor/recipes` (danh sách + tạo/sửa công thức có cấu trúc, nút "Soạn bằng AI" hỗ trợ tab **Từ YouTube**, bảng **Kênh YouTube Ẩm Thực Theo Dõi** & **Thu Thập Mỗi Ngày**), `/editor/recipes/review` (hàng đợi duyệt bài cộng đồng), `/editor/ingredients` (từ điển nguyên liệu), `/editor/taxonomies` (phân loại), `/editor/reports` (báo cáo vi phạm, gỡ bài), `/editor/feedbacks` (duyệt phản hồi "đã nấu").
 
 Quy tắc nghiệp vụ đã cài: công thức đã xuất bản không sửa trực tiếp mà tạo revision; bản nháp AI luôn ở `DRAFT` + đánh dấu `AI_ASSISTED`, không tự xuất bản; dinh dưỡng thiếu dữ liệu thì không hiển thị thành 0.
 
@@ -129,4 +129,4 @@ Toàn bộ các bước kỹ thuật P0 → P7, R0 → R8 và Phase U (`U0` → 
 
 ## 11. Tài liệu tham chiếu trong repo
 
-`docs/AN_GI_MOM_MASTER_PLAN.md` (kế hoạch gốc) · `docs/ROADMAP.md` · `docs/DECISIONS.md` (D01 → D72) · `docs/FEATURES.md` · `docs/API.md` · `docs/PRODUCT_BRIEF.md` · `docs/DATA_MODEL.md` · `docs/DESIGN_SYSTEM.md` · `docs/CONTENT_GUIDELINES.md` · `docs/TEST_LOG.md` · `docs/PRODUCTION_DEPLOYMENT_GUIDE.md` · `docs/mini-specs/AG-xx.md`.
+`docs/AN_GI_MOM_MASTER_PLAN.md` (kế hoạch gốc) · `docs/ROADMAP.md` · `docs/DECISIONS.md` (D01 → D73) · `docs/FEATURES.md` · `docs/API.md` · `docs/PRODUCT_BRIEF.md` · `docs/DATA_MODEL.md` · `docs/DESIGN_SYSTEM.md` · `docs/CONTENT_GUIDELINES.md` · `docs/TEST_LOG.md` · `docs/PRODUCTION_DEPLOYMENT_GUIDE.md` · `docs/mini-specs/AG-xx.md`.

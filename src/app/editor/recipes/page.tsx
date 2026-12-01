@@ -27,6 +27,7 @@ import {
 import { AiDraftModal } from '@/components/editor/AiDraftModal';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
 import { DailyHarvesterPanel } from '@/components/editor/DailyHarvesterPanel';
+import { YoutubeLearningPanel } from '@/components/editor/YoutubeLearningPanel';
 
 interface Recipe {
   id: number;
@@ -294,6 +295,9 @@ export default function EditorRecipesPage() {
 
         {/* Bộ Thu Thập Món Ngon Mỗi Ngày (Phương án 3: Auto Harvester + 4-Stage Food & Quality Gate) */}
         <DailyHarvesterPanel onHarvestCompleted={fetchRecipes} />
+
+        {/* Trình học công thức theo lộ trình từ Kênh YouTube Ẩm thực */}
+        <YoutubeLearningPanel onImportCompleted={fetchRecipes} />
 
         {/* Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">

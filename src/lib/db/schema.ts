@@ -530,4 +530,43 @@ export const sharedShoppingSessions = pgTable('shared_shopping_sessions', {
   index('shared_shopping_sessions_expires_idx').on(table.expiresAt),
 ]);
 
+// YouTube Learning Channels (Danh sách kênh YouTube ẩm thực theo dõi học công thức)
+export const youtubeLearningChannels = pgTable('youtube_learning_channels', {
+  id: serial('id').primaryKey(),
+  channelId: text('channel_id').notNull().unique(),
+  channelName: text('channel_name').notNull(),
+  channelUrl: text('channel_url').notNull(),
+  defaultRole: mealRoleEnum('default_role').notNull().default('MAIN'),
+  defaultRegion: text('default_region').notNull().default('Toàn quốc'),
+  styleNotes: text('style_notes'),
+  isActive: boolean('is_active').notNull().default(true),
+  lastScannedAt: timestamp('last_scanned_at', { withTimezone: true }),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('youtube_learning_channels_channel_id_idx').on(table.channelId),
+  index('youtube_learning_channels_active_idx').on(table.isActive),
+]);
+
+// YouTube Imported Videos (Lịch sử video YouTube đã học / bỏ qua để chống trùng lặp)
+export const youtubeImportedVideos = pgTable('youtube_imported_videos', {
+  id: serial('id').primaryKey(),
+  videoId: text('video_id').notNull().unique(),
+  channelDbId: integer('channel_db_id').references(() => youtubeLearningChannels.id, { onDelete: 'set null' }),
+  channelName: text('channel_name'),
+  videoTitle: text('video_title').notNull(),
+  videoUrl: text('video_url').notNull(),
+  recipeId: integer('recipe_id').references(() => recipes.id, { onDelete: 'set null' }),
+  extractMethod: text('extract_method').notNull().default('TRANSCRIPT'),
+  status: text('status').notNull().default('IMPORTED'),
+  errorMessage: text('error_message'),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('youtube_imported_videos_video_id_idx').on(table.videoId),
+  index('youtube_imported_videos_channel_idx').on(table.channelDbId),
+  index('youtube_imported_videos_recipe_idx').on(table.recipeId),
+]);
+
+
 

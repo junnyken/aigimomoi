@@ -116,6 +116,7 @@ Gate P7: Mở rộng thể loại món ăn không làm vỡ taxonomy và engine;
 | U3 | Visual Food Diary Timeline, Daily Harvard Plate Score (`0–100`), Consecutive Streak, Water Tracker, Adaptive TDEE & 167-item Vietnamese Eating-Out Dictionary | U2, AG-38 | `closed` (22/11/2026 - D70) |
 | U4 | Customizable 2–5 Family Member Profiles, TDEE → Family Sync & 8-Profile Health/Budget Guardrail Scorer (`Đạt chuẩn` / `Cần lưu ý`) | U3, AG-21 | `closed` (22/11/2026 - D71) |
 | U5 | PostgreSQL 24h Live Shared Grocery Session (`0015_live_shared_shopping_sessions`), Automatic Pantry Deduction & AI Recipe Clipper shortcut | U4, AG-23, AG-40 | `closed` (22/11/2026 - D72) |
+| U6 | YouTube Culinary Learning Engine (`0016_youtube_learning_channels`): Hybrid VN Captions + Gemini Video Fallback, On-Demand Video/Playlist/Channel Tab & Saved Channel Auto-Scanner (`DRAFT` + `AI_ASSISTED` Gate P4) | U5, AG-29 | `closed` (01/12/2026 - D73) |
 
 Gate Phase U: Nâng cấp toàn diện AI Scanner đa chế độ + giọng nói tiếng Việt, Nhật ký trực quan + 167 món hàng quán VN, Chia khẩu phần 1 mâm 2–5 người tùy chỉnh + Guardrail bệnh lý và Giỏ đi chợ đồng bộ PostgreSQL 24h + Trừ đồ Tủ lạnh tự động — **GATE PHASE U ĐÃ ĐẠT (MU0–MU5 COMPLETED)**
 

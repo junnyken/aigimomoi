@@ -889,3 +889,17 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 | 6 | **ESLint toàn repo (`npm run lint`)**: 0 errors (chỉ còn cảnh báo có sẵn trước đó) | PASS (`0 errors`) |
 | 7 | **Build Production (`node ./node_modules/next/dist/bin/next build`)**: Thành công trên `Next.js 16.4.6`, sinh đủ **87/87 trang tĩnh**, gồm các route mới `/api/shopping/sessions` và `/api/shopping/sessions/[token]` | PASS (exit `0`) |
 | 8 | **Đồng bộ tài liệu & Hạ tầng (`Dockerfile.prod`, `README.md`, `ROADMAP.md`, `FEATURES.md`, `HIEN_TRANG_DU_AN.md`, `DECISIONS.md`, `API.md`, `TEST_LOG.md`)**: Khớp 100% mã nguồn trên nhánh `main` | PASS |
+
+## Phase U6 — YouTube Culinary Learning Engine (Workflow A + B) — 01/12/2026
+
+**Môi trường:** Next.js `16.4.6` (Turbopack, Cache Components & Partial Prefetching enabled), React 19.3, Node 22+, Drizzle ORM (`0000` → `0016`).
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| 1 | **Kiểm thử Module YouTube (`test_youtube_learning.ts`)**: Phân tích URL (Watch/Shorts/Playlist/Channel/Handle), chặn SSRF ngoài YouTube, giải mã HTML entities, chapters, phụ đề json3/XML, Atom RSS Feed & kiểm định tĩnh CSRF/RBAC/Gate P4 trên 4 API endpoint mới | PASS (`27/27`) |
+| 2 | **Kiểm thử Trung thực Dữ liệu (`npx tsx src/scripts/test_data_honesty.ts`)**: Toàn bộ 38/38 ca kiểm thử D23 & R1 | PASS (`38/38`) |
+| 3 | **Kiểm thử Bảo mật Webapp (`npm run test:security`)**: Toàn bộ 66/66 ca kiểm thử F-01 → F-07 | PASS (`66/66`) |
+| 4 | **Kiểm tra `alert()` trong `src/app` và `src/components`**: Không còn hàm `alert()` chặn trình duyệt (`ALERTS:0`) | PASS |
+| 5 | **Kiểm tra TypeScript toàn repo (`node ./node_modules/typescript/bin/tsc --noEmit`)**: Không có lỗi kiểu | PASS (exit `0`) |
+| 6 | **ESLint toàn repo (`npm run lint`)**: 0 errors | PASS (`0 errors`) |
+| 7 | **Build Production (`node ./node_modules/next/dist/bin/next build`)**: Thành công trên `Next.js 16.4.6`, sinh đủ **90/90 trang tĩnh**, gồm 4 route mới `/api/ai/youtube-extract`, `/api/editor/youtube-channels`, `/api/editor/youtube-channels/[id]`, `/api/editor/youtube-channels/scan` | PASS (exit `0`) |

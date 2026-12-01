@@ -55,10 +55,11 @@
 - **AI Gateway (`/api/ai/*`):**
   - `POST /api/ai/food-scanner` (3 chế độ `MEAL` / `FRIDGE` / `LABEL`, Gemini Vision + OpenAI Vision + DeepSeek Text + FCT Fallback).
   - `POST /api/ai/meal-suggestion`, `POST /api/ai/recipe-draft`, `POST /api/ai/ingredient-nutrition`.
+  - `POST /api/ai/youtube-extract` (Học công thức theo lộ trình từ Video / Playlist / Kênh YouTube: `PREVIEW_VIDEO`, `LOAD_FEED`, `GENERATE_DRAFT`, `SAVE_SINGLE_DRAFT`, `BATCH_SAVE_DRAFTS` — CSRF + SSRF allow-list + RBAC `EDITOR/ADMIN` khi lưu DB).
 - **Tủ lạnh, Kế hoạch tuần & Nhật ký (`/api/pantry/*`, `/api/meal-plans/*`, `/api/diary/*`):**
   - `GET/POST /api/pantry`, `PUT/DELETE /api/pantry/[id]`, `POST /api/pantry/sync-from-shopping`.
   - `GET/POST /api/meal-plans`, `PUT/DELETE /api/meal-plans/[id]`, `POST .../log-to-diary`, `POST /api/meal-plans/to-shopping`.
   - `GET/POST /api/diary`, `DELETE /api/diary/[id]`, `GET /api/diary/export`, `DELETE /api/diary/clear`.
 - **Biên tập, Từ điển, Media & Hạ tầng (`/api/editor/*`, `/api/ingredients/*`, `/api/taxonomies/*`):**
-  - `GET /api/editor/overview`, `GET/PUT/POST /api/editor/ai-settings`, `PATCH /api/editor/creators/[userId]`, `POST /api/editor/daily-harvest`, `POST /api/editor/safety-audit`, `GET/PATCH /api/editor/feedbacks/[id]`, `GET/PATCH /api/editor/reports/[id]`, `GET/PATCH /api/editor/users/[id]`, `PATCH /api/editor/recipes/[id]/quick-badges`.
+  - `GET /api/editor/overview`, `GET/PUT/POST /api/editor/ai-settings`, `PATCH /api/editor/creators/[userId]`, `POST /api/editor/daily-harvest`, `GET/POST /api/editor/youtube-channels`, `PATCH/DELETE /api/editor/youtube-channels/[id]`, `POST /api/editor/youtube-channels/scan` (`EDITOR/ADMIN` hoặc `CRON_SECRET`), `POST /api/editor/safety-audit`, `GET/PATCH /api/editor/feedbacks/[id]`, `GET/PATCH /api/editor/reports/[id]`, `GET/PATCH /api/editor/users/[id]`, `PATCH /api/editor/recipes/[id]/quick-badges`.
   - `GET/POST /api/ingredients`, `PUT/DELETE /api/ingredients/[id]`, `GET/POST /api/taxonomies`, `PUT/DELETE /api/taxonomies/[id]`, `POST/DELETE /api/upload`, `GET /api/health`.

@@ -21,6 +21,10 @@ export interface AiRecipeDraftParams {
   styleNotes?: string;
   baseServings?: number;
   clientId?: string;
+  skipUrlFetch?: boolean;
+  roadmapGuidance?: string;
+  reviewNotes?: string;
+  sourceAttribution?: string;
 }
 
 export interface AiRecipeIngredientDraft {
@@ -58,6 +62,10 @@ export interface AiRecipeDraftPayload {
   heroImage?: string;
   hasExtractedRealPhoto?: boolean;
   sourceUrl?: string;
+  region?: string;
+  reviewNotes?: string;
+  sourceAttribution?: string;
+  isCookingVideo?: boolean;
   ingredients: AiRecipeIngredientDraft[];
   steps: AiRecipeStepDraft[];
 }
@@ -317,6 +325,14 @@ export async function fetchExternalRecipeContent(url: string): Promise<{
   };
 }
 
+function normalizeRegionCode(region?: string): 'GENERAL' | 'NORTH' | 'CENTRAL' | 'SOUTH' {
+  const lower = (region || '').trim().toLowerCase();
+  if (lower === 'north' || lower.includes('bắc')) return 'NORTH';
+  if (lower === 'central' || lower.includes('trung')) return 'CENTRAL';
+  if (lower === 'south' || lower.includes('nam')) return 'SOUTH';
+  return 'GENERAL';
+}
+
 /**
  * Khởi tạo bản thảo công thức do AI hỗ trợ cho Biên tập viên (từ tên món, URL trang kiến thức nấu ăn, hoặc văn bản thô)
  */
@@ -326,7 +342,7 @@ export async function generateRecipeDraft(params: AiRecipeDraftParams): Promise<
   let sourceText = (params.sourceText || '').trim();
   let extractedImage: string | undefined;
 
-  if (sourceUrl) {
+  if (sourceUrl && !params.skipUrlFetch) {
     const webData = await fetchExternalRecipeContent(sourceUrl);
     if (!title && webData.title) {
       title = webData.title.split('|')[0].split('-')[0].trim();
@@ -345,14 +361,20 @@ export async function generateRecipeDraft(params: AiRecipeDraftParams): Promise<
 
   const role = params.role || 'MAIN';
   const region = params.region || 'Toàn quốc';
+  const regionCode = normalizeRegionCode(region);
   const styleNotes = params.styleNotes || 'Chuẩn vị cơm nhà, cân bằng hương vị';
   const baseServings = params.baseServings && params.baseServings > 0 ? params.baseServings : 4;
+  const maxSourceSlice = params.roadmapGuidance ? 10000 : 6000;
+  const roadmapSection = params.roadmapGuidance
+    ? `\n\nYÊU CẦU LỘ TRÌNH HỌC TỪ NGUỒN:\n${params.roadmapGuidance}`
+    : '';
 
   const systemInstruction = `Bạn là Giảng viên Đầu bếp Trưởng của Bếp Việt Ăn Gì Mom (chuẩn sư phạm Hướng Nghiệp Á Âu & Món Ngon Mỗi Ngày).
 Nhiệm vụ: Phân tích món ăn được yêu cầu và biên soạn công thức hoàn chỉnh, cầm tay chỉ việc cực kỳ chi tiết để người mới vào bếp lần đầu cũng nấu thành công 100%.
 QUY TẮC BẮT BUỘC:
 1. Trả về định dạng JSON thuần túy theo schema:
 {
+  "isCookingVideo": true,
   "name": "Tên công thức đầy đủ (ví dụ: Cánh gà chiên nước mắm tỏi ớt giòn rụm)",
   "dishName": "Tên món khái quát (ví dụ: Cánh gà chiên nước mắm)",
   "shortDescription": "Đoạn văn 2-3 câu mô tả đặc trưng hương vị, màu sắc và cảm giác khi thưởng thức.",
@@ -401,10 +423,10 @@ QUY TẮC BẮT BUỘC:
 
 NỘI DUNG NGUỒN CẦN BÓC TÁCH:
 """
-${sourceText.slice(0, 6000)}
+${sourceText.slice(0, maxSourceSlice)}
 """
 
-Hãy bóc tách nguyên liệu (nếu nguồn tiếng Anh hãy dịch sang tiếng Việt tự nhiên, quy đổi oz/lb/cup/tbsp/tsp sang g, ml, muỗng canh, muỗng cà phê), và biên soạn 5 đến 6 bước thực hiện chia theo 4–5 giai đoạn kỹ thuật (Sơ chế & Khử mùi, Ướp & Pha sốt, Chế biến nhiệt, Áo sốt / Ninh chín, Hoàn thành & Trình bày). Nhớ ghi rõ định lượng từng muỗng gia vị, mức lửa và thời gian ngay trong câu hướng dẫn của từng bước.`
+Hãy bóc tách nguyên liệu (nếu nguồn tiếng Anh hãy dịch sang tiếng Việt tự nhiên, quy đổi oz/lb/cup/tbsp/tsp sang g, ml, muỗng canh, muỗng cà phê), và biên soạn 5 đến 6 bước thực hiện chia theo 4–5 giai đoạn kỹ thuật (Sơ chế & Khử mùi, Ướp & Pha sốt, Chế biến nhiệt, Áo sốt / Ninh chín, Hoàn thành & Trình bày). Nhớ ghi rõ định lượng từng muỗng gia vị, mức lửa và thời gian ngay trong câu hướng dẫn của từng bước.${roadmapSection}`
     : `YÊU CẦU BIÊN SOẠN CÔNG THỨC CHI TIẾT CHUẨN ĐẦU BẾP:
 - Tên món ăn: ${title}
 - Vai trò dự kiến: ${role}
@@ -573,6 +595,10 @@ Hãy phân tích kỹ thuật chế biến của món "${title}" và biên soạ
       heroImage: finalHeroImage,
       hasExtractedRealPhoto: Boolean(extractedImage),
       sourceUrl: sourceUrl || undefined,
+      region: regionCode,
+      reviewNotes: params.reviewNotes,
+      sourceAttribution: params.sourceAttribution,
+      isCookingVideo: parsed.isCookingVideo === false ? false : true,
       ingredients: processedIngredients,
       steps: processedSteps,
     },
@@ -646,6 +672,9 @@ export async function saveAiDraftToDatabase(
         cookTimeMinutes: draft.cookTimeMinutes,
         difficulty: draft.difficulty,
         heroImage: draft.heroImage || null,
+        region: draft.region ? normalizeRegionCode(draft.region) : 'GENERAL',
+        reviewNotes: draft.reviewNotes || null,
+        sourceAttribution: draft.sourceAttribution || null,
         isEditorialReviewed: false,
         isCookTested: false,
         isNutritionVerified: false,
