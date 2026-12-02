@@ -32,6 +32,8 @@ elif [ -f "src/cobalt" ]; then
   exec node src/cobalt
 elif [ -f "api/src/cobalt.js" ]; then
   exec node api/src/cobalt.js
+elif [ -f "cobalt.js" ]; then
+  exec node cobalt.js
 else
   exec npm start
 fi
