@@ -379,15 +379,20 @@ export async function analyzeMediaBufferWithGemini(params: {
 
           if (!res.ok) {
             const errBody = await res.text().catch(() => '');
+            const fatalAuth = isFatalGeminiAuthError(res.status, errBody);
+            const includeBackendTag =
+              target.backend === 'vertex-express' || (fatalAuth && targets.length > 1);
+            const resolvedTag = includeBackendTag ? `${model} @ ${target.backend}` : model;
             const errObj = new Error(
-              `Gemini API [${res.status}] (${tag}): ${sanitizeGeminiErrorText(errBody.slice(0, 180))}`
+              `Gemini API [${res.status}] (${resolvedTag}): ${sanitizeGeminiErrorText(errBody.slice(0, 180))}`
             );
             if (model === candidateModels[0] && !primaryModelError) {
               primaryModelError = errObj;
             }
             lastError = errObj;
-            if (!isFatalGeminiAuthError(res.status, errBody)) {
+            if (!fatalAuth) {
               allTargetsAuthFailed = false;
+              break;
             }
             continue;
           }

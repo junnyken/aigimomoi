@@ -4,6 +4,7 @@
 import type { AiProvider, AiCompletionOptions, AiCompletionResult } from './types';
 import { logger } from '../logger';
 import {
+  DEFAULT_GEMINI_MODEL,
   normalizeGeminiModelName,
   getGeminiCandidateModels,
   getGeminiGenerateTargets,
@@ -24,7 +25,7 @@ export class GeminiProvider implements AiProvider {
       process.env.AI_GEMINI_API_KEY ||
       process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     this.modelName = normalizeGeminiModelName(
-      modelName || process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+      modelName || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL
     );
   }
 
@@ -78,7 +79,6 @@ export class GeminiProvider implements AiProvider {
       for (const target of targets) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-        const tag = targets.length > 1 ? `${model} @ ${target.backend}` : model;
 
         try {
           const response = await fetch(target.endpoint, {
@@ -93,14 +93,19 @@ export class GeminiProvider implements AiProvider {
 
           if (!response.ok) {
             const errorText = await response.text().catch(() => '');
+            const fatalAuth = isFatalGeminiAuthError(response.status, errorText);
+            const includeBackendTag =
+              target.backend === 'vertex-express' || (fatalAuth && targets.length > 1);
+            const tag = includeBackendTag ? `${model} @ ${target.backend}` : model;
             const errMsg = `Gemini API error [${response.status}] (${tag}): ${sanitizeGeminiErrorText(errorText.slice(0, 220))}`;
             if (model === candidateModels[0]) {
               primaryModelErrors.push(errMsg);
             } else {
               fallbackErrors.push(errMsg);
             }
-            if (!isFatalGeminiAuthError(response.status, errorText)) {
+            if (!fatalAuth) {
               allTargetsAuthFailed = false;
+              break;
             }
             continue;
           }
@@ -135,6 +140,7 @@ export class GeminiProvider implements AiProvider {
         } catch (err: unknown) {
           allTargetsAuthFailed = false;
           const isAbort = (err as Error)?.name === 'AbortError';
+          const tag = target.backend === 'vertex-express' ? `${model} @ ${target.backend}` : model;
           const rawMsg = isAbort
             ? `Gemini API (${tag}) timed out after ${timeoutMs}ms`
             : sanitizeGeminiErrorText((err as Error)?.message || String(err));
@@ -142,6 +148,9 @@ export class GeminiProvider implements AiProvider {
             primaryModelErrors.push(rawMsg);
           } else {
             fallbackErrors.push(rawMsg);
+          }
+          if (isAbort) {
+            break;
           }
         } finally {
           clearTimeout(timeoutId);

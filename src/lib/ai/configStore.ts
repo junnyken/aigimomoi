@@ -11,7 +11,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { getAuthSecret } from '@/lib/auth/session';
 import { logger } from '@/lib/logger';
-import { normalizeGeminiModelName } from './geminiEndpoints';
+import { normalizeGeminiModelName, DEFAULT_GEMINI_MODEL } from './geminiEndpoints';
 
 export type AiPrimaryOrder = 'DEEPSEEK_FIRST' | 'GEMINI_FIRST' | 'OPENAI_FIRST';
 
@@ -262,7 +262,7 @@ export async function getEffectiveAiConfig(forceRefresh = false): Promise<Effect
     gemini: {
       apiKey: geminiKey,
       model: normalizeGeminiModelName(
-        stored.geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+        stored.geminiModel || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL
       ),
       source: adminGeminiKey ? 'ADMIN_CONFIG' : envGeminiKey ? 'ENV' : 'NONE',
     },

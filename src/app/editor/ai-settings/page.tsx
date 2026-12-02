@@ -67,7 +67,7 @@ export default function AdminAiSettingsPage() {
   const [primaryOrder, setPrimaryOrder] = useState<AiPrimaryOrder>('DEEPSEEK_FIRST');
   const [providers, setProviders] = useState<AiSettingsResponse['providers']>({
     deepseek: { hasKey: false, maskedKey: '', source: 'NONE', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com' },
-    gemini: { hasKey: false, maskedKey: '', source: 'NONE', model: 'gemini-2.5-flash' },
+    gemini: { hasKey: false, maskedKey: '', source: 'NONE', model: 'gemini-3.5-flash-lite' },
     openai: { hasKey: false, maskedKey: '', source: 'NONE', model: 'gpt-4o-mini' },
   });
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export default function AdminAiSettingsPage() {
   const [showDeepseekKey, setShowDeepseekKey] = useState(false);
 
   const [geminiInputKey, setGeminiInputKey] = useState('');
-  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash-lite');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   const [openaiInputKey, setOpenaiInputKey] = useState('');
@@ -113,7 +113,7 @@ export default function AdminAiSettingsPage() {
       setPrimaryOrder(data.primaryOrder || 'DEEPSEEK_FIRST');
       setProviders(data.providers);
       setDeepseekModel(data.providers.deepseek?.model || 'deepseek-chat');
-      setGeminiModel(data.providers.gemini?.model || 'gemini-2.5-flash');
+      setGeminiModel(data.providers.gemini?.model || 'gemini-3.5-flash-lite');
       setOpenaiModel(data.providers.openai?.model || 'gpt-4o-mini');
       if (data.videoResolver) {
         setVideoResolverStatus(data.videoResolver);
@@ -590,7 +590,7 @@ export default function AdminAiSettingsPage() {
                       >
                         aistudio.google.com/apikey
                       </a>{' '}
-                      (<code className="bg-stone-100 px-1 rounded">AIzaSy...</code> khuyến nghị cho video 12–45 MB; cũng hỗ trợ khóa Vertex AI Express <code className="bg-stone-100 px-1 rounded">AQ....</code>)
+                      (<code className="bg-stone-100 px-1 rounded">AQ....</code> là định dạng khóa mới mặc định của Google AI Studio cho cả ảnh &amp; video, đồng thời vẫn hỗ trợ khóa <code className="bg-stone-100 px-1 rounded">AIzaSy...</code> cũ)
                     </p>
                   </div>
                 </div>
@@ -657,10 +657,9 @@ export default function AdminAiSettingsPage() {
                     onChange={(e) => setGeminiModel(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C7B0] bg-[#FAF7F0] text-sm font-semibold focus:outline-none focus:border-[#3F6240]"
                   >
-                    <option value="gemini-2.5-flash">gemini-2.5-flash (Chuẩn Quét Ảnh &amp; Nhanh)</option>
-                    <option value="gemini-2.0-flash">gemini-2.0-flash (Ổn định &amp; Tốc độ cao)</option>
-                    <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Siêu tốc, tiết kiệm quota)</option>
-                    <option value="gemini-2.5-pro">gemini-2.5-pro (Phân tích chuyên sâu)</option>
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Chuẩn Mới Nhất • Quét Ảnh &amp; Video)</option>
+                    <option value="gemini-3.8-flash">gemini-3.8-flash (Phân tích chuyên sâu &amp; Đa phương thức)</option>
+                    <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Ổn định • Tiết kiệm quota)</option>
                   </select>
                 </div>
               </div>

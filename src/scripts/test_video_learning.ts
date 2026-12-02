@@ -225,58 +225,101 @@ async function runTests() {
     `safeFetchText tự ngắt stream treo đúng hạn (AbortError sau ${elapsedMs}ms)`
   );
 
-  // 8. Gemini endpoint routing (AQ. Vertex Express vs AI Studio) & primary model error preservation
-  console.log('\n[8] Kiểm thử định tuyến Endpoint Gemini (AQ. / AIza) & không che lỗi bằng gemini-1.5-flash:');
+  // 8. Gemini endpoint routing (AI Studio first vs Vertex Express fallback) & active 3.5/3.8 migration
+  console.log('\n[8] Kiểm thử định tuyến Endpoint Gemini (ưu tiên AI Studio cho khóa AQ.) & nâng cấp model 3.5/3.8:');
   assert(
-    normalizeGeminiModelName('gemini-1.5-flash') === 'gemini-2.5-flash' &&
-      normalizeGeminiModelName('gemini-3.5-flash-lite') === 'gemini-2.5-flash',
-    'normalizeGeminiModelName tự động chuẩn hóa model đã ngưng hỗ trợ về gemini-2.5-flash'
+    normalizeGeminiModelName('gemini-1.5-flash') === 'gemini-3.5-flash-lite' &&
+      normalizeGeminiModelName('gemini-2.5-flash') === 'gemini-3.5-flash-lite' &&
+      normalizeGeminiModelName('gemini-2.5-pro') === 'gemini-3.8-flash' &&
+      normalizeGeminiModelName('gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite',
+    'normalizeGeminiModelName tự động chuyển đổi model đã ngưng hỗ trợ (1.5/2.0/2.5) sang 3.5-flash-lite / 3.8-flash'
   );
 
-  const candidates = getGeminiCandidateModels('gemini-2.5-flash');
-  const strictCandidates = getGeminiCandidateModels('gemini-2.5-flash', { includeFallbacks: false });
+  const candidates = getGeminiCandidateModels('gemini-3.5-flash-lite');
+  const strictCandidates = getGeminiCandidateModels('gemini-3.5-flash-lite', { includeFallbacks: false });
   assert(
-    !candidates.includes('gemini-1.5-flash') &&
+    candidates[0] === 'gemini-3.5-flash-lite' &&
+      candidates.includes('gemini-3.8-flash') &&
+      candidates.includes('gemini-2.5-flash-lite') &&
+      !candidates.includes('gemini-1.5-flash') &&
+      !candidates.includes('gemini-2.5-flash') &&
       strictCandidates.length === 1 &&
-      strictCandidates[0] === 'gemini-2.5-flash',
-    'Danh sách model Gemini loại bỏ hoàn toàn gemini-1.5-flash và hỗ trợ chế độ kiểm tra đúng 1 model'
+      strictCandidates[0] === 'gemini-3.5-flash-lite',
+    'Danh sách model Gemini dùng 3.5-flash-lite / 3.8-flash / 2.5-flash-lite và loại bỏ hoàn toàn 1.5/2.5-flash cũ'
   );
 
   assert(
-    supportsDisableThinking('gemini-2.5-flash') === true &&
-      supportsDisableThinking('gemini-2.5-pro') === false &&
+    supportsDisableThinking('gemini-3.5-flash-lite') === false &&
+      supportsDisableThinking('gemini-3.8-flash') === false &&
       supportsDisableThinking('gemini-2.5-flash-lite') === false,
-    'supportsDisableThinking chỉ bật thinkingBudget: 0 cho gemini-2.5-flash'
+    'supportsDisableThinking trả về false cho gemini-3.5-flash-lite, gemini-3.8-flash và gemini-2.5-flash-lite'
   );
 
-  const aqTargets = getGeminiGenerateTargets('AQ.Ab8RN6test', 'gemini-2.5-flash');
-  const aizaTargets = getGeminiGenerateTargets('AIzaSyTest', 'gemini-2.5-flash');
+  const aqTargets = getGeminiGenerateTargets('AQ.Ab8RN6test', 'gemini-3.5-flash-lite');
+  const aizaTargets = getGeminiGenerateTargets('AIzaSyTest', 'gemini-3.5-flash-lite');
   assert(
     aqTargets.length === 2 &&
-      aqTargets[0].backend === 'vertex-express' &&
-      aqTargets[0].endpoint.includes('aiplatform.googleapis.com') &&
-      aqTargets[1].backend === 'ai-studio' &&
-      aqTargets[1].endpoint.includes('generativelanguage.googleapis.com') &&
+      aqTargets[0].backend === 'ai-studio' &&
+      aqTargets[0].endpoint.includes('generativelanguage.googleapis.com') &&
+      aqTargets[1].backend === 'vertex-express' &&
+      aqTargets[1].endpoint.includes('aiplatform.googleapis.com') &&
       aizaTargets.length === 1 &&
       aizaTargets[0].backend === 'ai-studio',
-    'Khóa AQ. thử Vertex Express trước rồi AI Studio; khóa AIzaSy chỉ gọi AI Studio'
+    'Khóa AQ. ưu tiên Google AI Studio trước rồi mới dự phòng Vertex Express; khóa AIzaSy chỉ gọi AI Studio'
   );
 
   const originalFetch = global.fetch;
   try {
+    let aiStudioCalls = 0;
+    let vertexCalls = 0;
     let sawHeaderKey = false;
     let sawUrlKeyLeak = false;
 
     global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input.toString();
       const headers = new Headers(init?.headers);
-      if (headers.get('x-goog-api-key') === 'AIzaSyMockKey123456') {
+      if (headers.get('x-goog-api-key') === 'AQ.MockAiStudioKey123456') {
         sawHeaderKey = true;
       }
       if (urlStr.includes('key=')) {
         sawUrlKeyLeak = true;
       }
-      if (urlStr.includes('models/gemini-2.5-flash:')) {
+      if (urlStr.includes('aiplatform.googleapis.com')) {
+        vertexCalls++;
+        return new Response('Should not hit Vertex Express', { status: 403 });
+      }
+      if (urlStr.includes('generativelanguage.googleapis.com')) {
+        aiStudioCalls++;
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Kết nối Google AI Studio thành công.' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Unexpected endpoint', { status: 400 });
+    }) as typeof fetch;
+
+    const aqDirectProvider = new GeminiProvider('AQ.MockAiStudioKey123456', 'gemini-3.5-flash-lite');
+    const aqDirectRes = await aqDirectProvider.generateCompletion({ prompt: 'Xin chào', disableModelFallback: true });
+    assert(
+      aiStudioCalls === 1 &&
+        vertexCalls === 0 &&
+        aqDirectRes.model === 'gemini-3.5-flash-lite' &&
+        aqDirectRes.text.includes('Google AI Studio') &&
+        sawHeaderKey &&
+        !sawUrlKeyLeak,
+      'Khóa AQ. trên AI Studio gọi 1 lần thành công ngay (không chạm Vertex Express), truyền khóa qua header x-goog-api-key'
+    );
+
+    let vertexCallsOn429 = 0;
+    global.fetch = (async (input: RequestInfo | URL) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      if (urlStr.includes('aiplatform.googleapis.com')) {
+        vertexCallsOn429++;
+        return new Response('Should not call vertex', { status: 403 });
+      }
+      if (urlStr.includes('models/gemini-3.5-flash-lite:')) {
         return new Response(
           JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }),
           { status: 429, headers: { 'Content-Type': 'application/json' } }
@@ -290,25 +333,31 @@ async function runTests() {
 
     let thrownMsg = '';
     try {
-      const p = new GeminiProvider('AIzaSyMockKey123456', 'gemini-2.5-flash');
-      await p.generateCompletion({ prompt: 'Xin chào' });
+      const p429 = new GeminiProvider('AQ.MockAiStudioKey123456', 'gemini-3.5-flash-lite');
+      await p429.generateCompletion({ prompt: 'Xin chào' });
     } catch (err) {
       thrownMsg = err instanceof Error ? err.message : String(err);
     }
     assert(
       thrownMsg.includes('[429]') &&
-        thrownMsg.includes('gemini-2.5-flash') &&
+        thrownMsg.includes('gemini-3.5-flash-lite') &&
         !thrownMsg.includes('gemini-1.5-flash') &&
-        sawHeaderKey &&
-        !sawUrlKeyLeak,
-      'GeminiProvider giữ nguyên lỗi gốc [429] của gemini-2.5-flash và truyền khóa qua header x-goog-api-key'
+        !thrownMsg.includes('vertex-express') &&
+        vertexCallsOn429 === 0,
+      'Lỗi 429 trên AI Studio giữ nguyên lỗi gốc gemini-3.5-flash-lite và không gọi nhầm sang Vertex Express'
     );
 
-    let calledVertexEndpoint = false;
+    let fellBackToVertex = false;
     global.fetch = (async (input: RequestInfo | URL) => {
       const urlStr = typeof input === 'string' ? input : input.toString();
-      if (urlStr.startsWith('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent')) {
-        calledVertexEndpoint = true;
+      if (urlStr.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({ error: { code: 401, message: 'API key not valid on AI Studio' } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (urlStr.startsWith('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:generateContent')) {
+        fellBackToVertex = true;
         return new Response(
           JSON.stringify({
             candidates: [{ content: { parts: [{ text: 'Kết nối Vertex AI Express thành công.' }] } }],
@@ -319,11 +368,11 @@ async function runTests() {
       return new Response('Unexpected endpoint', { status: 400 });
     }) as typeof fetch;
 
-    const aqProvider = new GeminiProvider('AQ.MockVertexKey123456', 'gemini-2.5-flash');
-    const aqRes = await aqProvider.generateCompletion({ prompt: 'Xin chào', disableModelFallback: true });
+    const aqVertexProvider = new GeminiProvider('AQ.MockVertexKey123456', 'gemini-3.5-flash-lite');
+    const aqVertexRes = await aqVertexProvider.generateCompletion({ prompt: 'Xin chào', disableModelFallback: true });
     assert(
-      calledVertexEndpoint && aqRes.model === 'gemini-2.5-flash' && aqRes.text.includes('Vertex AI Express'),
-      'GeminiProvider với khóa AQ. kết nối thành công qua endpoint aiplatform.googleapis.com'
+      fellBackToVertex && aqVertexRes.model === 'gemini-3.5-flash-lite' && aqVertexRes.text.includes('Vertex AI Express'),
+      'Khi AI Studio trả 401 cho khóa AQ. thuần Vertex Express, hệ thống tự fallback mượt sang aiplatform.googleapis.com'
     );
   } finally {
     global.fetch = originalFetch;

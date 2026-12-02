@@ -1,14 +1,20 @@
 // Shared Google Gemini / Vertex AI Express endpoint & model helpers
-// Prevents retired gemini-1.5-flash fallback masking real errors and supports AQ. Express Mode keys.
+// Prevents retired model fallback masking real errors, migrates retired 1.5/2.0/2.5 defaults
+// to active Gemini 3.5 / 3.8 models, and prioritizes AI Studio before Vertex Express fallback.
 
-export const DEPRECATED_GEMINI_MODELS = new Set<string>([
-  'gemini-3.5-flash-lite',
-  'gemini-1.5-flash',
-  'gemini-1.5-flash-latest',
-  'gemini-1.5-flash-8b',
-  'gemini-1.5-pro',
-  'gemini-1.5-pro-latest',
-]);
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export const DEPRECATED_GEMINI_MODEL_MAP: Record<string, string> = {
+  'gemini-1.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-1.5-flash-latest': 'gemini-3.5-flash-lite',
+  'gemini-1.5-flash-8b': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-1.5-pro': 'gemini-3.8-flash',
+  'gemini-1.5-pro-latest': 'gemini-3.8-flash',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+};
 
 export interface GeminiGenerateTarget {
   endpoint: string;
@@ -17,8 +23,11 @@ export interface GeminiGenerateTarget {
 
 export function normalizeGeminiModelName(model?: string | null): string {
   const trimmed = (model || '').trim();
-  if (!trimmed || DEPRECATED_GEMINI_MODELS.has(trimmed) || !/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
-    return 'gemini-2.5-flash';
+  if (!trimmed || !/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  if (Object.prototype.hasOwnProperty.call(DEPRECATED_GEMINI_MODEL_MAP, trimmed)) {
+    return DEPRECATED_GEMINI_MODEL_MAP[trimmed];
   }
   return trimmed;
 }
@@ -37,9 +46,9 @@ export function getGeminiCandidateModels(
       [
         primary,
         options?.envModel ? normalizeGeminiModelName(options.envModel) : '',
-        'gemini-2.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.8-flash',
         'gemini-2.5-flash-lite',
-        'gemini-2.0-flash',
       ].filter(Boolean)
     )
   );
@@ -68,11 +77,8 @@ export function getGeminiGenerateTargets(
     backend: 'vertex-express',
   };
 
-  if (options?.aiStudioOnly) {
-    return [aiStudio];
-  }
-  if (isVertexExpressKey(apiKey)) {
-    return [vertexExpress, aiStudio];
+  if (!options?.aiStudioOnly && isVertexExpressKey(apiKey)) {
+    return [aiStudio, vertexExpress];
   }
   return [aiStudio];
 }

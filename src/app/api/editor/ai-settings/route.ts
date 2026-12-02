@@ -20,6 +20,7 @@ import { GeminiProvider } from '@/lib/ai/geminiProvider';
 import { OpenAiProvider } from '@/lib/ai/openaiProvider';
 import { aiGateway } from '@/lib/ai/gateway';
 import { validateOutboundUrl, UnsafeOutboundUrlError } from '@/lib/security/safeUrl';
+import { normalizeGeminiModelName } from '@/lib/ai/geminiEndpoints';
 import { logger } from '@/lib/logger';
 
 const VALID_ORDERS: AiPrimaryOrder[] = ['DEEPSEEK_FIRST', 'GEMINI_FIRST', 'OPENAI_FIRST'];
@@ -171,7 +172,7 @@ export async function PUT(request: NextRequest) {
         next.geminiApiKey = body.geminiApiKey.trim();
       }
       if (typeof body.geminiModel === 'string' && body.geminiModel.trim().length > 0) {
-        next.geminiModel = body.geminiModel.trim().slice(0, 80);
+        next.geminiModel = normalizeGeminiModelName(body.geminiModel).slice(0, 80);
       }
 
       // OpenAI Key & Model

@@ -450,16 +450,15 @@ Quy tắc bắt buộc:
           logger.warn(`Gemini Vision model ${modelName} (${target.backend}) returned ${res.status}`, {
             error: sanitizeGeminiErrorText(errTxt.slice(0, 220)),
           });
-          const isAuthLike =
-            isFatalGeminiAuthError(res.status, errTxt) || res.status === 400;
-          if (!isAuthLike) {
-            allTargetsAuthOrBadRequest = false;
-          }
           if (!isFatalGeminiAuthError(res.status, errTxt)) {
             allTargetsFatalAuth = false;
-          }
-          if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
-            sawQuotaLimit = true;
+            if (res.status !== 400) {
+              allTargetsAuthOrBadRequest = false;
+            }
+            if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
+              sawQuotaLimit = true;
+            }
+            break;
           }
           continue;
         }
@@ -902,16 +901,15 @@ async function callVisionJsonObject(
 
           if (!res.ok) {
             const errTxt = await res.text().catch(() => '');
-            const isAuthLike =
-              isFatalGeminiAuthError(res.status, errTxt) || res.status === 400;
-            if (!isAuthLike) {
-              allTargetsAuthOrBadRequest = false;
-            }
             if (!isFatalGeminiAuthError(res.status, errTxt)) {
               allTargetsFatalAuth = false;
-            }
-            if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
-              sawQuotaLimit = true;
+              if (res.status !== 400) {
+                allTargetsAuthOrBadRequest = false;
+              }
+              if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
+                sawQuotaLimit = true;
+              }
+              break;
             }
             continue;
           }

@@ -919,6 +919,7 @@ Nhiệm vụ của bạn:
           });
           if (!isFatalGeminiAuthError(response.status, errBody)) {
             allTargetsAuthFailed = false;
+            break;
           }
           continue;
         }
