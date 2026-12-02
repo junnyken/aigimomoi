@@ -21,7 +21,9 @@ import {
   Video,
 } from 'lucide-react';
 
-type YoutubeRole = 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL';
+import type { AiRecipeRole } from '@/lib/ai/recipeDraftGenerator';
+
+type YoutubeRole = AiRecipeRole;
 
 interface WatchedYoutubeChannel {
   id: number;
@@ -81,8 +83,14 @@ function roleLabelVi(role: string): string {
       return 'Món canh';
     case 'SIDE':
       return 'Món rau/xào';
+    case 'DIPPING_SAUCE':
+      return 'Nước chấm / Sốt';
     case 'ONE_DISH_MEAL':
       return 'Một đĩa';
+    case 'DESSERT':
+      return 'Tráng miệng';
+    case 'BEVERAGE':
+      return 'Đồ uống';
     default:
       return 'Món mặn';
   }
@@ -92,6 +100,12 @@ function methodLabelVi(method: string): string {
   switch (method) {
     case 'GEMINI_VIDEO':
       return 'Gemini Xem Video';
+    case 'GEMINI_SOCIAL_VIDEO':
+      return 'Facebook + Gemini Video';
+    case 'GEMINI_RESOLVER_VIDEO':
+      return 'Resolver + Gemini Video';
+    case 'GEMINI_UPLOAD_VIDEO':
+      return 'Video Upload (Gemini)';
     case 'DESCRIPTION':
       return 'Mô tả & Mục lục';
     default:
@@ -442,7 +456,10 @@ export function YoutubeLearningPanel({ onImportCompleted }: YoutubeLearningPanel
                   <option value="MAIN">Món mặn</option>
                   <option value="SOUP">Món canh</option>
                   <option value="SIDE">Món rau / xào</option>
+                  <option value="DIPPING_SAUCE">Nước chấm / Sốt</option>
                   <option value="ONE_DISH_MEAL">Món một đĩa</option>
+                  <option value="DESSERT">Tráng miệng / Bánh</option>
+                  <option value="BEVERAGE">Đồ uống</option>
                 </select>
               </div>
               <div className="lg:col-span-2">

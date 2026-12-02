@@ -23,6 +23,8 @@ export interface StoredAiSettings {
   geminiModel?: string;
   openaiApiKey?: string;
   openaiModel?: string;
+  videoResolverUrl?: string;
+  videoResolverApiKey?: string;
   updatedAt?: string;
   updatedByEmail?: string;
 }
@@ -43,6 +45,11 @@ export interface EffectiveAiConfig {
   openai: {
     apiKey: string;
     model: string;
+    source: 'ADMIN_CONFIG' | 'ENV' | 'NONE';
+  };
+  videoResolver: {
+    endpointUrl: string;
+    apiKey: string;
     source: 'ADMIN_CONFIG' | 'ENV' | 'NONE';
   };
   updatedAt?: string;
@@ -232,10 +239,16 @@ export async function getEffectiveAiConfig(forceRefresh = false): Promise<Effect
   const adminDeepseekKey = (stored.deepseekApiKey || '').trim();
   const adminGeminiKey = (stored.geminiApiKey || '').trim();
   const adminOpenaiKey = (stored.openaiApiKey || '').trim();
+  const envResolverUrl = (process.env.VIDEO_RESOLVER_API_URL || '').trim();
+  const envResolverKey = (process.env.VIDEO_RESOLVER_API_KEY || '').trim();
+  const adminResolverUrl = (stored.videoResolverUrl || '').trim();
+  const adminResolverKey = (stored.videoResolverApiKey || '').trim();
 
   const deepseekKey = adminDeepseekKey || envDeepseekKey;
   const geminiKey = adminGeminiKey || envGeminiKey;
   const openaiKey = adminOpenaiKey || envOpenaiKey;
+  const resolverUrl = adminResolverUrl || envResolverUrl;
+  const resolverKey = adminResolverKey || envResolverKey;
 
   return {
     primaryOrder: stored.primaryOrder || 'DEEPSEEK_FIRST',
@@ -257,6 +270,11 @@ export async function getEffectiveAiConfig(forceRefresh = false): Promise<Effect
       apiKey: openaiKey,
       model: (stored.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini').trim(),
       source: adminOpenaiKey ? 'ADMIN_CONFIG' : envOpenaiKey ? 'ENV' : 'NONE',
+    },
+    videoResolver: {
+      endpointUrl: resolverUrl,
+      apiKey: resolverKey,
+      source: adminResolverUrl || adminResolverKey ? 'ADMIN_CONFIG' : envResolverUrl || envResolverKey ? 'ENV' : 'NONE',
     },
     updatedAt: stored.updatedAt,
     updatedByEmail: stored.updatedByEmail,

@@ -19,6 +19,7 @@ import { DeepSeekProvider } from '@/lib/ai/deepseekProvider';
 import { GeminiProvider } from '@/lib/ai/geminiProvider';
 import { OpenAiProvider } from '@/lib/ai/openaiProvider';
 import { aiGateway } from '@/lib/ai/gateway';
+import { validateOutboundUrl, UnsafeOutboundUrlError } from '@/lib/security/safeUrl';
 import { logger } from '@/lib/logger';
 
 const VALID_ORDERS: AiPrimaryOrder[] = ['DEEPSEEK_FIRST', 'GEMINI_FIRST', 'OPENAI_FIRST'];
@@ -54,6 +55,13 @@ function buildSafeResponsePayload(cfg: Awaited<ReturnType<typeof getEffectiveAiC
         source: cfg.openai.source,
         model: cfg.openai.model,
       },
+    },
+    videoResolver: {
+      hasEndpoint: Boolean(cfg.videoResolver.endpointUrl),
+      endpointUrl: cfg.videoResolver.endpointUrl,
+      hasKey: Boolean(cfg.videoResolver.apiKey),
+      maskedKey: maskApiKey(cfg.videoResolver.apiKey),
+      source: cfg.videoResolver.source,
     },
     updatedAt: cfg.updatedAt || null,
     updatedByEmail: cfg.updatedByEmail || null,
@@ -120,6 +128,19 @@ export async function PUT(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
+    let validatedResolverUrl: string | undefined;
+    if (typeof body.videoResolverUrl === 'string' && body.videoResolverUrl.trim().length > 0) {
+      try {
+        const checked = await validateOutboundUrl(body.videoResolverUrl.trim());
+        validatedResolverUrl = checked.toString();
+      } catch (err) {
+        if (err instanceof UnsafeOutboundUrlError) {
+          return NextResponse.json({ error: err.message }, { status: 400 });
+        }
+        return NextResponse.json({ error: 'Địa chỉ Cổng giải mã Video không hợp lệ.' }, { status: 400 });
+      }
+    }
+
     await saveStoredAiSettings((curr) => {
       const next = { ...curr };
 
@@ -161,6 +182,19 @@ export async function PUT(request: NextRequest) {
       }
       if (typeof body.openaiModel === 'string' && body.openaiModel.trim().length > 0) {
         next.openaiModel = body.openaiModel.trim().slice(0, 80);
+      }
+
+      // Video Resolver (tùy chọn cho link Facebook / TikTok)
+      if (body.clearVideoResolverUrl === true) {
+        delete next.videoResolverUrl;
+      } else if (validatedResolverUrl) {
+        next.videoResolverUrl = validatedResolverUrl.slice(0, 300);
+      }
+
+      if (body.clearVideoResolverKey === true) {
+        delete next.videoResolverApiKey;
+      } else if (typeof body.videoResolverApiKey === 'string' && body.videoResolverApiKey.trim().length > 0) {
+        next.videoResolverApiKey = body.videoResolverApiKey.trim().slice(0, 300);
       }
 
       next.updatedAt = new Date().toISOString();

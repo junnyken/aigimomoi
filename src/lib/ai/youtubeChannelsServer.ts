@@ -6,7 +6,7 @@ import {
   youtubeLearningChannels,
   youtubeImportedVideos,
 } from '@/lib/db';
-import { saveAiDraftToDatabase } from './recipeDraftGenerator';
+import { normalizeAiRecipeRole, saveAiDraftToDatabase } from './recipeDraftGenerator';
 import {
   fetchYoutubeFeedVideos,
   learnRecipeFromYoutubeVideo,
@@ -20,9 +20,7 @@ import { logger } from '../logger';
 let ensureTablesPromise: Promise<void> | null = null;
 
 function normalizeYoutubeRole(raw: string): YoutubeRole {
-  return raw === 'MAIN' || raw === 'SOUP' || raw === 'SIDE' || raw === 'ONE_DISH_MEAL'
-    ? raw
-    : 'MAIN';
+  return normalizeAiRecipeRole(raw, 'MAIN');
 }
 
 /**
@@ -318,7 +316,7 @@ export async function recordYoutubeImport(input: {
   videoTitle: string;
   videoUrl: string;
   recipeId?: number | null;
-  extractMethod: YoutubeExtractMethod;
+  extractMethod: string;
   status: 'IMPORTED' | 'SKIPPED' | 'FAILED';
   errorMessage?: string | null;
 }) {

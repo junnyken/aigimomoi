@@ -56,6 +56,7 @@
   - `POST /api/ai/food-scanner` (3 chế độ `MEAL` / `FRIDGE` / `LABEL`, Gemini Vision + OpenAI Vision + DeepSeek Text + FCT Fallback).
   - `POST /api/ai/meal-suggestion`, `POST /api/ai/recipe-draft`, `POST /api/ai/ingredient-nutrition`.
   - `POST /api/ai/youtube-extract` (Học công thức theo lộ trình từ Video / Playlist / Kênh YouTube: `PREVIEW_VIDEO`, `LOAD_FEED`, `GENERATE_DRAFT`, `SAVE_SINGLE_DRAFT`, `BATCH_SAVE_DRAFTS` — CSRF + SSRF allow-list + RBAC `EDITOR/ADMIN` khi lưu DB).
+  - `POST /api/ai/video-learn` (Học công thức đa phương thức từ link Facebook Watch/Reel, TikTok hoặc `multipart/form-data` Upload file Video/Audio ≤ 45 MB gửi Gemini 2.5 Flash xem hình, đọc chữ nổi OCR & nghe tiếng Việt + lưu `SAVE_VIDEO_DRAFT` cho `EDITOR/ADMIN`).
 - **Tủ lạnh, Kế hoạch tuần & Nhật ký (`/api/pantry/*`, `/api/meal-plans/*`, `/api/diary/*`):**
   - `GET/POST /api/pantry`, `PUT/DELETE /api/pantry/[id]`, `POST /api/pantry/sync-from-shopping`.
   - `GET/POST /api/meal-plans`, `PUT/DELETE /api/meal-plans/[id]`, `POST .../log-to-diary`, `POST /api/meal-plans/to-shopping`.

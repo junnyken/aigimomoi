@@ -28,6 +28,14 @@ interface ProviderStatus {
   baseUrl?: string;
 }
 
+interface VideoResolverStatus {
+  hasEndpoint: boolean;
+  endpointUrl: string;
+  hasKey: boolean;
+  maskedKey: string;
+  source: 'ADMIN_CONFIG' | 'ENV' | 'NONE';
+}
+
 interface AiSettingsResponse {
   primaryOrder: AiPrimaryOrder;
   activeChainOrder: string[];
@@ -36,6 +44,7 @@ interface AiSettingsResponse {
     gemini: ProviderStatus;
     openai: ProviderStatus;
   };
+  videoResolver?: VideoResolverStatus;
   updatedAt: string | null;
   updatedByEmail: string | null;
 }
@@ -77,6 +86,18 @@ export default function AdminAiSettingsPage() {
   const [openaiModel, setOpenaiModel] = useState('gpt-4o-mini');
   const [showOpenaiKey, setShowOpenaiKey] = useState(false);
 
+  // Video Resolver (tùy chọn cho link Facebook / TikTok)
+  const [videoResolverStatus, setVideoResolverStatus] = useState<VideoResolverStatus>({
+    hasEndpoint: false,
+    endpointUrl: '',
+    hasKey: false,
+    maskedKey: '',
+    source: 'NONE',
+  });
+  const [videoResolverUrlInput, setVideoResolverUrlInput] = useState('');
+  const [videoResolverKeyInput, setVideoResolverKeyInput] = useState('');
+  const [showVideoResolverKey, setShowVideoResolverKey] = useState(false);
+
   const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [testResults, setTestResults] = useState<Record<string, TestConnectionResult>>({});
 
@@ -94,6 +115,10 @@ export default function AdminAiSettingsPage() {
       setDeepseekModel(data.providers.deepseek?.model || 'deepseek-chat');
       setGeminiModel(data.providers.gemini?.model || 'gemini-2.5-flash');
       setOpenaiModel(data.providers.openai?.model || 'gpt-4o-mini');
+      if (data.videoResolver) {
+        setVideoResolverStatus(data.videoResolver);
+        setVideoResolverUrlInput(data.videoResolver.endpointUrl || '');
+      }
       setUpdatedAt(data.updatedAt);
       setUpdatedByEmail(data.updatedByEmail);
     } catch {
@@ -120,6 +145,8 @@ export default function AdminAiSettingsPage() {
         ...(deepseekInputKey.trim() ? { deepseekApiKey: deepseekInputKey.trim() } : {}),
         ...(geminiInputKey.trim() ? { geminiApiKey: geminiInputKey.trim() } : {}),
         ...(openaiInputKey.trim() ? { openaiApiKey: openaiInputKey.trim() } : {}),
+        ...(videoResolverUrlInput.trim() ? { videoResolverUrl: videoResolverUrlInput.trim() } : {}),
+        ...(videoResolverKeyInput.trim() ? { videoResolverApiKey: videoResolverKeyInput.trim() } : {}),
         ...extraPayload,
       };
 
@@ -136,11 +163,16 @@ export default function AdminAiSettingsPage() {
 
       setPrimaryOrder(data.primaryOrder);
       setProviders(data.providers);
+      if (data.videoResolver) {
+        setVideoResolverStatus(data.videoResolver);
+        setVideoResolverUrlInput(data.videoResolver.endpointUrl || '');
+      }
       setUpdatedAt(data.updatedAt);
       setUpdatedByEmail(data.updatedByEmail);
       setDeepseekInputKey('');
       setGeminiInputKey('');
       setOpenaiInputKey('');
+      setVideoResolverKeyInput('');
       setBannerMsg({
         type: 'success',
         text: data.message || 'Đã lưu cấu hình AI & mã hóa khóa AES-256-GCM thành công!',
@@ -699,6 +731,106 @@ export default function AdminAiSettingsPage() {
                   )}
                 </div>
               )}
+            </section>
+
+            {/* PHẦN 4: CỔNG GIẢI MÃ VIDEO FACEBOOK / TIKTOK (TÙY CHỌN) */}
+            <section className="bg-white rounded-2xl border border-[#EADBC8] p-5 sm:p-6 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center font-extrabold text-sm shadow-2xs">
+                    VD
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#2D2A26]">
+                      4. Cổng giải mã Video Facebook / TikTok (Tùy chọn)
+                    </h3>
+                    <p className="text-xs text-[#7C6A59]">
+                      Kết nối endpoint trả về link MP4/Audio (hoặc biến môi trường <code>VIDEO_RESOLVER_API_URL</code>) để đọc trực tiếp link Facebook Watch/Reel khi Facebook chặn IP server. Tải file MP4 thủ công luôn hoạt động không cần cấu hình mục này.
+                    </p>
+                  </div>
+                </div>
+                {sourceBadge(videoResolverStatus.source, videoResolverStatus.hasEndpoint)}
+              </div>
+
+              {(videoResolverStatus.hasEndpoint || videoResolverStatus.hasKey) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-stone-800">
+                    <span className="font-semibold">Endpoint đang dùng:</span>
+                    <code className="bg-white px-2 py-0.5 rounded border border-stone-200">
+                      {videoResolverStatus.endpointUrl || 'Chưa đặt URL'}
+                    </code>
+                    {videoResolverStatus.hasKey && (
+                      <code className="font-mono bg-white px-2 py-0.5 rounded border border-stone-200">
+                        Key: {videoResolverStatus.maskedKey}
+                      </code>
+                    )}
+                  </div>
+                  {videoResolverStatus.source === 'ADMIN_CONFIG' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoResolverUrlInput('');
+                        handleSave({ clearVideoResolverUrl: true, clearVideoResolverKey: true });
+                      }}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa cổng giải mã</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2 space-y-1.5">
+                  <label className="block text-xs font-bold text-[#2D2A26]">
+                    URL Endpoint giải mã Video (HTTPS)
+                  </label>
+                  <input
+                    type="url"
+                    value={videoResolverUrlInput}
+                    onChange={(e) => setVideoResolverUrlInput(e.target.value)}
+                    placeholder="https://your-resolver.example.com/api/resolve"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C7B0] bg-[#FAF7F0] text-sm font-mono focus:outline-none focus:border-[#3F6240]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#2D2A26]">
+                    Bearer Token / API Key (nếu có)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showVideoResolverKey ? 'text' : 'password'}
+                      value={videoResolverKeyInput}
+                      onChange={(e) => setVideoResolverKeyInput(e.target.value)}
+                      placeholder="Tùy chọn (mã hóa AES-256)"
+                      autoComplete="off"
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#D8C7B0] bg-[#FAF7F0] text-sm font-mono focus:outline-none focus:border-[#3F6240]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowVideoResolverKey((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7C6A59] hover:text-[#2D2A26] cursor-pointer"
+                    >
+                      {showVideoResolverKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleSave()}
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3F6240] hover:bg-[#324f33] text-white text-xs font-extrabold transition-all shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{saving ? 'Đang lưu...' : 'Lưu Cổng giải mã Video'}</span>
+                </button>
+              </div>
             </section>
           </>
         )}

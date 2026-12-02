@@ -7,6 +7,7 @@
 import {
   generateRecipeDraft,
   type AiRecipeDraftPayload,
+  type AiRecipeRole,
 } from './recipeDraftGenerator';
 import { getEffectiveAiConfig } from './configStore';
 import {
@@ -16,7 +17,7 @@ import {
 } from '../security/safeUrl';
 import { logger } from '../logger';
 
-export type YoutubeRole = 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL';
+export type YoutubeRole = AiRecipeRole;
 export type YoutubeExtractMethod = 'TRANSCRIPT' | 'GEMINI_VIDEO' | 'DESCRIPTION';
 
 export type ParsedYoutubeInput =

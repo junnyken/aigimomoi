@@ -7,12 +7,13 @@ import {
   deleteYoutubeChannel,
   updateYoutubeChannel,
 } from '@/lib/ai/youtubeChannelsServer';
+import { VALID_AI_RECIPE_ROLES } from '@/lib/ai/recipeDraftGenerator';
 import type { YoutubeRole } from '@/lib/ai/youtubeExtractor';
 import { logger } from '@/lib/logger';
 
 function parseRole(raw: unknown): YoutubeRole | undefined {
-  if (raw === 'MAIN' || raw === 'SOUP' || raw === 'SIDE' || raw === 'ONE_DISH_MEAL') {
-    return raw;
+  if (typeof raw === 'string' && VALID_AI_RECIPE_ROLES.includes(raw as YoutubeRole)) {
+    return raw as YoutubeRole;
   }
   return undefined;
 }

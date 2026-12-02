@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth/session';
 import { checkRateLimitShared, getClientIp } from '@/lib/auth/rateLimit';
 import { isCrossSiteRequest } from '@/lib/http/sameOrigin';
-import { generateRecipeDraft, saveAiDraftToDatabase } from '@/lib/ai/recipeDraftGenerator';
+import { generateRecipeDraft, normalizeAiRecipeRole, saveAiDraftToDatabase } from '@/lib/ai/recipeDraftGenerator';
 import { UnsafeOutboundUrlError } from '@/lib/security/safeUrl';
 import { logger } from '@/lib/logger';
 
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
       ? body.batchItems.map((i: unknown) => String(i || '').trim()).filter(Boolean).slice(0, 6)
       : [];
 
-    const role = ['MAIN', 'SOUP', 'SIDE', 'ONE_DISH_MEAL'].includes(body.role) ? body.role : 'MAIN';
+    const role = normalizeAiRecipeRole(body.role, 'MAIN');
     const region = typeof body.region === 'string' ? body.region.trim() : 'Toàn quốc';
     const styleNotes = typeof body.styleNotes === 'string' ? body.styleNotes.trim() : '';
     const baseServings = Number(body.baseServings) > 0 ? Number(body.baseServings) : 4;

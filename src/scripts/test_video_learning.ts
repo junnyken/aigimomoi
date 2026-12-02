@@ -1,0 +1,202 @@
+/**
+ * Test Suite: Multi-Platform Social Video & Upload Media Learning (Offline-Runnable)
+ * Kiểm thử parser Facebook Watch/Reel & TikTok, chống SSRF domain allow-list,
+ * bóc tách JSON resolver & metadata HTML, kiểm tra magic bytes tệp video/âm thanh,
+ * hỗ trợ đủ 7 vai trò món ăn (kể cả Nước chấm & Tráng miệng) và audit bảo mật tĩnh.
+ *
+ * Chạy bằng lệnh:
+ * node --experimental-transform-types --import ./src/scripts/register-paths.mjs src/scripts/test_video_learning.ts
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  assertAllowedSocialVideoUrl,
+  extractFacebookHtmlMetadata,
+  extractMediaUrlFromResolverJson,
+  parseSocialVideoInput,
+} from '../lib/ai/socialVideoExtractor';
+import { detectAndValidateMediaMime } from '../lib/ai/geminiVideoAnalyzer';
+import {
+  normalizeAiRecipeRole,
+  resolveSmartDishIllustration,
+  VALID_AI_RECIPE_ROLES,
+} from '../lib/ai/recipeDraftGenerator';
+import { UnsafeOutboundUrlError } from '../lib/security/safeUrl';
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition: boolean, message: string) {
+  if (condition) {
+    passed++;
+    console.log(`  ✓ PASS: ${message}`);
+  } else {
+    failed++;
+    console.error(`  ✗ FAIL: ${message}`);
+  }
+}
+
+async function runTests() {
+  console.log('=== KIỂM THỬ MODULE HỌC CÔNG THỨC VIDEO ĐA NỀN TẢNG (FB / TIKTOK / UPLOAD) ===\n');
+
+  // 1. Parser Facebook Watch / Reel / Video & TikTok
+  console.log('[1] Kiểm thử nhận diện link Facebook Watch/Reel & TikTok:');
+  const fbWatch = parseSocialVideoInput('https://www.facebook.com/watch/?ref=saved&v=3349451008573061');
+  assert(
+    fbWatch.platform === 'FACEBOOK' &&
+      fbWatch.videoId === '3349451008573061' &&
+      fbWatch.canonicalUrl === 'https://www.facebook.com/watch/?v=3349451008573061',
+    'Nhận diện đúng link Facebook Watch mẫu 1 (?v=3349451008573061)'
+  );
+
+  const fbReel = parseSocialVideoInput('https://www.facebook.com/reel/1568448651757616');
+  assert(
+    fbReel.platform === 'FACEBOOK' &&
+      fbReel.videoId === '1568448651757616' &&
+      fbReel.canonicalUrl === 'https://www.facebook.com/reel/1568448651757616',
+    'Nhận diện đúng link Facebook Reel mẫu 2 (/reel/1568448651757616)'
+  );
+
+  const fbPageVid = parseSocialVideoInput('https://www.facebook.com/bay.cua.quan/videos/1568448651757616/');
+  assert(
+    fbPageVid.platform === 'FACEBOOK' && fbPageVid.videoId === '1568448651757616',
+    'Nhận diện link video trang Facebook (/videos/...)'
+  );
+
+  const fbShort = parseSocialVideoInput('https://fb.watch/xYz123AbC/');
+  assert(fbShort.platform === 'FACEBOOK' && fbShort.videoId === 'xYz123AbC', 'Nhận diện link rút gọn fb.watch');
+
+  const ttVid = parseSocialVideoInput('https://www.tiktok.com/@bepnhamom/video/7399123456789012345');
+  assert(
+    ttVid.platform === 'TIKTOK' && ttVid.videoId === '7399123456789012345',
+    'Nhận diện link TikTok tiêu chuẩn'
+  );
+
+  // 2. Chống SSRF & tên miền giả mạo
+  console.log('\n[2] Kiểm thử chặn SSRF & tên miền ngoài cho phép:');
+  const badUrls = [
+    'http://127.0.0.1/watch/?v=3349451008573061',
+    'http://169.254.169.254/latest/meta-data/',
+    'https://facebook.com.evil.com/reel/1568448651757616',
+    'https://evil.com/video.mp4',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+  ];
+  for (const bad of badUrls) {
+    let blocked = false;
+    try {
+      await assertAllowedSocialVideoUrl(bad);
+    } catch (err) {
+      if (err instanceof UnsafeOutboundUrlError) {
+        blocked = true;
+      }
+    }
+    assert(blocked, `Chặn SSRF/domain ngoài danh sách: ${bad}`);
+  }
+
+  // 3. Facebook HTML metadata & Resolver JSON parser
+  console.log('\n[3] Kiểm thử bóc tách HTML Facebook & JSON từ Resolver:');
+  const sampleFbHtml = `
+    <html><head>
+      <meta property="og:title" content="Công Thức Muối Ớt Đỏ Có Lá Chanh | Facebook" />
+      <meta property="og:description" content="50g ớt hiểm, 10g tiêu, sữa đặc." />
+    </head><body>
+      <script>{"owning_profile":{"name":"Chú Béo Bán Ốc"},"browser_native_sd_url":"https:\\/\\/video.fsgn5-1.fna.fbcdn.net\\/v\\/t42.1790-2\\/sample.mp4?efg=1\\u0026oe=ABCD"}</script>
+    </body></html>
+  `;
+  const fbMeta = extractFacebookHtmlMetadata(sampleFbHtml);
+  assert(
+    fbMeta.title === 'Công Thức Muối Ớt Đỏ Có Lá Chanh' &&
+      fbMeta.creatorName === 'Chú Béo Bán Ốc' &&
+      fbMeta.directMediaUrl === 'https://video.fsgn5-1.fna.fbcdn.net/v/t42.1790-2/sample.mp4?efg=1&oe=ABCD',
+    'Bóc tách đúng tiêu đề, trang đăng bài và URL MP4 fcdn đã giải escape'
+  );
+
+  const resolverUrl = extractMediaUrlFromResolverJson({
+    data: {
+      formats: [
+        { url: 'https://cdn.example.com/1080p.mp4', height: 1080, ext: 'mp4', hasAudio: true },
+        { url: 'https://cdn.example.com/480p.mp4', height: 480, quality: 'SD', ext: 'mp4', hasAudio: true },
+      ],
+    },
+  });
+  assert(
+    resolverUrl === 'https://cdn.example.com/480p.mp4',
+    'Resolver ưu tiên luồng MP4 SD (480p) để tải nhanh dưới ngưỡng 45 MB'
+  );
+
+  // 4. Magic-byte media validation
+  console.log('\n[4] Kiểm thử kiểm tra Magic Bytes Video & Audio (không tin phần mở rộng):');
+  const mp4Buf = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00]);
+  assert(detectAndValidateMediaMime(mp4Buf, '', 'video.mp4').mimeType === 'video/mp4', 'Nhận diện chuẩn MP4 magic bytes (ftypmp42)');
+
+  const m4aBuf = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20, 0x00]);
+  assert(detectAndValidateMediaMime(m4aBuf, '', 'audio.m4a').mimeType === 'audio/mp4', 'Nhận diện chuẩn M4A magic bytes (ftypM4A)');
+
+  const webmBuf = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
+  assert(detectAndValidateMediaMime(webmBuf, '', 'clip.webm').mimeType === 'video/webm', 'Nhận diện chuẩn WebM magic bytes');
+
+  const mp3Buf = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]);
+  assert(detectAndValidateMediaMime(mp3Buf, '', 'voice.mp3').mimeType === 'audio/mpeg', 'Nhận diện chuẩn MP3 ID3 magic bytes');
+
+  let rejectedHtml = false;
+  try {
+    detectAndValidateMediaMime(Buffer.from('<!doctype html><html><body>Login</body></html>'), 'video/mp4', 'fake.mp4');
+  } catch {
+    rejectedHtml = true;
+  }
+  assert(rejectedHtml, 'Từ chối tệp HTML giả mạo đuôi .mp4');
+
+  // 5. 7 Official Meal Roles
+  console.log('\n[5] Kiểm thử đủ 7 vai trò món ăn & ảnh minh họa thông minh:');
+  assert(
+    VALID_AI_RECIPE_ROLES.includes('DIPPING_SAUCE') &&
+      VALID_AI_RECIPE_ROLES.includes('DESSERT') &&
+      VALID_AI_RECIPE_ROLES.includes('BEVERAGE') &&
+      VALID_AI_RECIPE_ROLES.length === 7,
+    'Hỗ trợ đủ 7 vai trò chuẩn schema (bao gồm DIPPING_SAUCE, DESSERT, BEVERAGE)'
+  );
+  assert(
+    normalizeAiRecipeRole('DIPPING_SAUCE') === 'DIPPING_SAUCE' &&
+      normalizeAiRecipeRole('DESSERT') === 'DESSERT',
+    'normalizeAiRecipeRole giữ nguyên DIPPING_SAUCE và DESSERT'
+  );
+  assert(
+    resolveSmartDishIllustration('Muối ớt đỏ lá chanh', 'DIPPING_SAUCE').startsWith('https://images.unsplash.com/') &&
+      resolveSmartDishIllustration('Bánh pudding bánh mì caramel', 'DESSERT').startsWith('https://images.unsplash.com/'),
+    'resolveSmartDishIllustration trả về ảnh minh họa chuẩn Unsplash nội bộ'
+  );
+
+  // 6. Static Security & Gate P4 audit
+  console.log('\n[6] Kiểm định tĩnh bảo mật & Gate P4 trên endpoint /api/ai/video-learn và /api/editor/ai-settings:');
+  const root = process.cwd();
+  const videoLearnSrc = fs.readFileSync(path.join(root, 'src/app/api/ai/video-learn/route.ts'), 'utf8');
+  assert(
+    videoLearnSrc.includes('isCrossSiteRequest') &&
+      videoLearnSrc.includes('getSessionUser') &&
+      videoLearnSrc.includes('checkRateLimitShared') &&
+      videoLearnSrc.includes('MAX_VIDEO_UPLOAD_BYTES'),
+    'src/app/api/ai/video-learn/route.ts có đủ CSRF, Auth, Rate Limit và giới hạn 45 MB'
+  );
+  assert(
+    !videoLearnSrc.includes('String(error)') && !videoLearnSrc.includes("status: 'PUBLISHED'"),
+    'src/app/api/ai/video-learn/route.ts không lộ raw error 500 và tuyệt đối không auto-publish'
+  );
+
+  const aiSettingsSrc = fs.readFileSync(path.join(root, 'src/app/api/editor/ai-settings/route.ts'), 'utf8');
+  assert(
+    aiSettingsSrc.includes('validateOutboundUrl') && aiSettingsSrc.includes('UnsafeOutboundUrlError'),
+    'src/app/api/editor/ai-settings/route.ts kiểm tra chống SSRF khi lưu Video Resolver URL'
+  );
+
+  console.log(`\n=== KẾT QUẢ: ${passed}/${passed + failed} PASS (${failed} FAIL) ===`);
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
+
+runTests().catch((err) => {
+  console.error('Fatal error in test_video_learning:', err);
+  process.exit(1);
+});

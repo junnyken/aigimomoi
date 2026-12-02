@@ -12,11 +12,39 @@ import { buildSmartVietnameseRecipeFromTitle } from './mockProvider';
 import { calculateRecipeNutrition } from '../nutrition/calculator';
 import { safeFetchText, UnsafeOutboundUrlError } from '../security/safeUrl';
 
+export type AiRecipeRole =
+  | 'MAIN'
+  | 'SOUP'
+  | 'SIDE'
+  | 'DIPPING_SAUCE'
+  | 'ONE_DISH_MEAL'
+  | 'DESSERT'
+  | 'BEVERAGE';
+
+export const VALID_AI_RECIPE_ROLES: AiRecipeRole[] = [
+  'MAIN',
+  'SOUP',
+  'SIDE',
+  'DIPPING_SAUCE',
+  'ONE_DISH_MEAL',
+  'DESSERT',
+  'BEVERAGE',
+];
+
+export function normalizeAiRecipeRole(
+  raw: unknown,
+  fallback: AiRecipeRole = 'MAIN'
+): AiRecipeRole {
+  return typeof raw === 'string' && VALID_AI_RECIPE_ROLES.includes(raw as AiRecipeRole)
+    ? (raw as AiRecipeRole)
+    : fallback;
+}
+
 export interface AiRecipeDraftParams {
   dishTitle?: string;
   sourceUrl?: string;
   sourceText?: string;
-  role?: 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL';
+  role?: AiRecipeRole;
   region?: string;
   styleNotes?: string;
   baseServings?: number;
@@ -49,7 +77,7 @@ export interface AiRecipeDraftPayload {
   name: string;
   dishName: string;
   shortDescription: string;
-  role: 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL';
+  role: AiRecipeRole;
   status: 'DRAFT';
   provenance: 'AI_ASSISTED';
   difficulty: string;
@@ -82,9 +110,42 @@ export interface AiRecipeDraftResult {
  */
 export function resolveSmartDishIllustration(
   dishName: string,
-  role: 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL' = 'MAIN'
+  role: AiRecipeRole = 'MAIN'
 ): string {
   const lower = (dishName || '').toLowerCase();
+
+  if (
+    role === 'DESSERT' ||
+    lower.includes('pudding') ||
+    lower.includes('bánh flan') ||
+    lower.includes('caramel') ||
+    lower.includes('chè ') ||
+    lower.includes('rau câu') ||
+    lower.includes('tráng miệng') ||
+    lower.includes('bánh ngọt')
+  ) {
+    return 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=800&q=80';
+  }
+  if (
+    role === 'BEVERAGE' ||
+    lower.includes('nước sâm') ||
+    lower.includes('trà ') ||
+    lower.includes('sinh tố') ||
+    lower.includes('nước ép')
+  ) {
+    return 'https://images.unsplash.com/photo-1544145945-f90425340c7e?auto=format&fit=crop&w=800&q=80';
+  }
+  if (
+    role === 'DIPPING_SAUCE' ||
+    lower.includes('muối ớt') ||
+    lower.includes('nước chấm') ||
+    lower.includes('nước mắm pha') ||
+    lower.includes('mắm nêm') ||
+    lower.includes('sốt chấm') ||
+    lower.includes('kho quẹt')
+  ) {
+    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80';
+  }
 
   if (lower.includes('cá hồi')) {
     return 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80';
@@ -378,7 +439,7 @@ QUY TẮC BẮT BUỘC:
   "name": "Tên công thức đầy đủ (ví dụ: Cánh gà chiên nước mắm tỏi ớt giòn rụm)",
   "dishName": "Tên món khái quát (ví dụ: Cánh gà chiên nước mắm)",
   "shortDescription": "Đoạn văn 2-3 câu mô tả đặc trưng hương vị, màu sắc và cảm giác khi thưởng thức.",
-  "role": "MAIN | SOUP | SIDE | ONE_DISH_MEAL",
+  "role": "MAIN | SOUP | SIDE | DIPPING_SAUCE | ONE_DISH_MEAL | DESSERT | BEVERAGE",
   "difficulty": "Dễ | Trung bình | Khó",
   "baseServings": 4,
   "prepTimeMinutes": 15,
@@ -472,8 +533,8 @@ Hãy phân tích kỹ thuật chế biến của món "${title}" và biên soạ
       : smartFallback.shortDescription
   ).trim();
 
-  let validatedRole: 'MAIN' | 'SOUP' | 'SIDE' | 'ONE_DISH_MEAL' = role || smartFallback.role;
-  if (['MAIN', 'SOUP', 'SIDE', 'ONE_DISH_MEAL'].includes(parsed.role)) {
+  let validatedRole: AiRecipeRole = role || smartFallback.role;
+  if (VALID_AI_RECIPE_ROLES.includes(parsed.role)) {
     validatedRole = parsed.role;
   }
 

@@ -11,6 +11,7 @@ import { isCrossSiteRequest } from '@/lib/http/sameOrigin';
 import { UnsafeOutboundUrlError } from '@/lib/security/safeUrl';
 import { getEffectiveAiConfig } from '@/lib/ai/configStore';
 import {
+  normalizeAiRecipeRole,
   resolveSmartDishIllustration,
   saveAiDraftToDatabase,
   type AiRecipeDraftPayload,
@@ -31,9 +32,7 @@ import {
 import { logger } from '@/lib/logger';
 
 function parseRole(raw: unknown): YoutubeRole {
-  return raw === 'MAIN' || raw === 'SOUP' || raw === 'SIDE' || raw === 'ONE_DISH_MEAL'
-    ? raw
-    : 'MAIN';
+  return normalizeAiRecipeRole(raw, 'MAIN');
 }
 
 function parseExtractMethod(raw: unknown): YoutubeExtractMethod {

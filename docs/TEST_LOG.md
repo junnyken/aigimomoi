@@ -903,3 +903,18 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 | 5 | **Kiểm tra TypeScript toàn repo (`node ./node_modules/typescript/bin/tsc --noEmit`)**: Không có lỗi kiểu | PASS (exit `0`) |
 | 6 | **ESLint toàn repo (`npm run lint`)**: 0 errors | PASS (`0 errors`) |
 | 7 | **Build Production (`node ./node_modules/next/dist/bin/next build`)**: Thành công trên `Next.js 16.4.6`, sinh đủ **90/90 trang tĩnh**, gồm 4 route mới `/api/ai/youtube-extract`, `/api/editor/youtube-channels`, `/api/editor/youtube-channels/[id]`, `/api/editor/youtube-channels/scan` | PASS (exit `0`) |
+
+## Phase U7 — Multi-Platform Social Video & Upload MP4 Learning (FB / TikTok / Gemini 2.5 Flash) — 02/12/2026
+
+**Môi trường:** Next.js `16.4.6` (Turbopack, Cache Components & Partial Prefetching enabled), React 19.3, Node 22+, Drizzle ORM (`0000` → `0016`).
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| 1 | **Kiểm thử Video Đa Nền Tảng (`test_video_learning.ts`)**: Nhận diện link Facebook Watch/Reel & TikTok, chặn SSRF tên miền ngoài, bóc tách HTML & JSON resolver, kiểm tra magic bytes MP4/M4A/WebM/MP3 (chặn HTML giả), đủ 7 vai trò chuẩn `meal_role` (`DIPPING_SAUCE`, `DESSERT`, `BEVERAGE`) & kiểm định tĩnh CSRF/RBAC/RateLimit/45MB trên `/api/ai/video-learn` + SSRF guard trên `/api/editor/ai-settings` | PASS (`24/24`) |
+| 2 | **Kiểm thử Module YouTube (`test_youtube_learning.ts`)**: Toàn bộ parser URL/phụ đề/Atom RSS & chốt bảo mật | PASS (`27/27`) |
+| 3 | **Kiểm thử Trung thực Dữ liệu (`npx tsx src/scripts/test_data_honesty.ts`)**: Toàn bộ 38/38 ca kiểm thử D23 & R1 | PASS (`38/38`) |
+| 4 | **Kiểm thử Bảo mật Webapp (`npm run test:security`)**: Toàn bộ 66/66 ca kiểm thử F-01 → F-07 | PASS (`66/66`) |
+| 5 | **Kiểm tra `alert()` trong `src/app` và `src/components`**: Không còn hàm `alert()` chặn trình duyệt (`ALERTS:0`) | PASS |
+| 6 | **Kiểm tra TypeScript toàn repo (`node ./node_modules/typescript/bin/tsc --noEmit`)**: Không có lỗi kiểu | PASS (exit `0`) |
+| 7 | **ESLint toàn repo (`npm run lint`)**: `0 errors` (215 warnings cũ) | PASS (`0 errors`) |
+| 8 | **Build Production (`node ./node_modules/next/dist/bin/next build`)**: Thành công trên `Next.js 16.4.6`, sinh đủ **91/91 trang tĩnh**, gồm route mới `/api/ai/video-learn` | PASS (exit `0`) |

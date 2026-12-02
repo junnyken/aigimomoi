@@ -9,13 +9,12 @@ import {
   addYoutubeChannel,
   listYoutubeChannelsWithStats,
 } from '@/lib/ai/youtubeChannelsServer';
+import { normalizeAiRecipeRole } from '@/lib/ai/recipeDraftGenerator';
 import type { YoutubeRole } from '@/lib/ai/youtubeExtractor';
 import { logger } from '@/lib/logger';
 
 function parseRole(raw: unknown): YoutubeRole {
-  return raw === 'MAIN' || raw === 'SOUP' || raw === 'SIDE' || raw === 'ONE_DISH_MEAL'
-    ? raw
-    : 'MAIN';
+  return normalizeAiRecipeRole(raw, 'MAIN');
 }
 
 export async function GET(request: NextRequest) {
