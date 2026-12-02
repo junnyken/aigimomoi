@@ -21,6 +21,7 @@ import { OpenAiProvider } from '@/lib/ai/openaiProvider';
 import { aiGateway } from '@/lib/ai/gateway';
 import { validateOutboundUrl, UnsafeOutboundUrlError } from '@/lib/security/safeUrl';
 import { normalizeGeminiModelName } from '@/lib/ai/geminiEndpoints';
+import { probeVideoResolverEndpoint } from '@/lib/ai/socialVideoExtractor';
 import { logger } from '@/lib/logger';
 
 const VALID_ORDERS: AiPrimaryOrder[] = ['DEEPSEEK_FIRST', 'GEMINI_FIRST', 'OPENAI_FIRST'];
@@ -259,7 +260,10 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const targetProvider =
-      body.provider === 'deepseek' || body.provider === 'gemini' || body.provider === 'openai'
+      body.provider === 'deepseek' ||
+      body.provider === 'gemini' ||
+      body.provider === 'openai' ||
+      body.provider === 'videoResolver'
         ? body.provider
         : 'auto';
     const overrideKey =
@@ -273,6 +277,72 @@ export async function POST(request: NextRequest) {
 
     const cfg = await getEffectiveAiConfig(true);
     const startMs = Date.now();
+
+    if (targetProvider === 'videoResolver') {
+      const overrideResolverUrl =
+        typeof body.testResolverUrl === 'string' && body.testResolverUrl.trim().length > 0
+          ? body.testResolverUrl.trim()
+          : undefined;
+      const overrideResolverKey =
+        typeof body.testResolverKey === 'string' && body.testResolverKey.trim().length > 0
+          ? body.testResolverKey.trim()
+          : undefined;
+
+      const resolverUrl = overrideResolverUrl || cfg.videoResolver.endpointUrl;
+      const resolverKey = overrideResolverKey || cfg.videoResolver.apiKey;
+
+      if (!resolverUrl) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'Chưa có URL Cổng giải mã Video để kiểm tra. Hãy nhập URL (VD: https://dvid-cobalt.vibe.tinhgon.xyz/) vào ô bên trên.',
+          },
+          { status: 400 }
+        );
+      }
+
+      try {
+        await validateOutboundUrl(resolverUrl);
+      } catch (err) {
+        if (err instanceof UnsafeOutboundUrlError) {
+          return NextResponse.json({ ok: false, error: err.message }, { status: 400 });
+        }
+        return NextResponse.json(
+          { ok: false, error: 'Địa chỉ Cổng giải mã Video không hợp lệ.' },
+          { status: 400 }
+        );
+      }
+
+      const probe = await probeVideoResolverEndpoint(
+        resolverUrl,
+        'https://www.facebook.com/watch/?v=3349451008573061',
+        resolverKey
+      );
+      const latencyMs = Date.now() - startMs;
+
+      if (probe.mediaUrl) {
+        const mediaHost = new URL(probe.mediaUrl).hostname;
+        return NextResponse.json({
+          ok: true,
+          provider: 'videoResolver',
+          model: probe.protocol === 'cobalt' ? 'Cobalt API' : 'Video Resolver',
+          isFallback: false,
+          latencyMs,
+          sampleReply: `Giải mã thành công video Facebook mẫu (luồng từ ${mediaHost}) — sẵn sàng học công thức tự động qua link!`,
+        });
+      }
+
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            probe.errorMessage ||
+            'Cổng giải mã Video không trả về đường dẫn MP4/Audio hợp lệ.',
+        },
+        { status: 400 }
+      );
+    }
 
     const testPrompt =
       'Trả lời đúng 1 câu tiếng Việt ngắn gọn dưới 25 từ: Xác nhận kết nối Đầu bếp AI Ăn Gì Mom thành công.';

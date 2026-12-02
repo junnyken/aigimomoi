@@ -184,7 +184,9 @@ export default function AdminAiSettingsPage() {
     }
   };
 
-  const handleTestConnection = async (provider: 'deepseek' | 'gemini' | 'openai' | 'auto') => {
+  const handleTestConnection = async (
+    provider: 'deepseek' | 'gemini' | 'openai' | 'auto' | 'videoResolver'
+  ) => {
     try {
       setTestingProvider(provider);
       setTestResults((prev) => {
@@ -211,14 +213,20 @@ export default function AdminAiSettingsPage() {
           ? openaiModel
           : undefined;
 
+      const payload: Record<string, unknown> = {
+        provider,
+        testApiKey,
+        testModel,
+      };
+      if (provider === 'videoResolver') {
+        payload.testResolverUrl = videoResolverUrlInput.trim() || undefined;
+        payload.testResolverKey = videoResolverKeyInput.trim() || undefined;
+      }
+
       const res = await fetch('/api/editor/ai-settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider,
-          testApiKey,
-          testModel,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       setTestResults((prev) => ({
@@ -762,7 +770,7 @@ export default function AdminAiSettingsPage() {
                       4. Cổng giải mã Video Facebook / TikTok (Tùy chọn)
                     </h3>
                     <p className="text-xs text-[#7C6A59]">
-                      Kết nối endpoint trả về link MP4/Audio (hoặc biến môi trường <code>VIDEO_RESOLVER_API_URL</code>) để đọc trực tiếp link Facebook Watch/Reel khi Facebook chặn IP server. Tải file MP4 thủ công luôn hoạt động không cần cấu hình mục này.
+                      Hỗ trợ trực tiếp máy chủ <strong>Cobalt</strong> (<code>https://dvid-cobalt.vibe.tinhgon.xyz/</code>, tự động gửi header <code>Authorization: Api-Key</code> kèm <code>COBALT_API_KEY</code>) hoặc API giải mã trả về JSON link MP4/Audio. Tải file MP4 thủ công luôn hoạt động không cần cấu hình mục này.
                     </p>
                   </div>
                 </div>
@@ -808,14 +816,14 @@ export default function AdminAiSettingsPage() {
                     type="url"
                     value={videoResolverUrlInput}
                     onChange={(e) => setVideoResolverUrlInput(e.target.value)}
-                    placeholder="https://your-resolver.example.com/api/resolve"
+                    placeholder="https://dvid-cobalt.vibe.tinhgon.xyz/"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C7B0] bg-[#FAF7F0] text-sm font-mono focus:outline-none focus:border-[#3F6240]"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-[#2D2A26]">
-                    Bearer Token / API Key (nếu có)
+                    API Key / COBALT_API_KEY / Bearer Token (nếu có)
                   </label>
                   <div className="relative">
                     <input
@@ -837,7 +845,21 @@ export default function AdminAiSettingsPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleTestConnection('videoResolver')}
+                  disabled={testingProvider === 'videoResolver'}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Zap className="w-4 h-4 text-rose-600" />
+                  <span>
+                    {testingProvider === 'videoResolver'
+                      ? 'Đang kiểm tra Cổng giải mã...'
+                      : '⚡ Test Cổng giải mã Video ngay'}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => handleSave()}
@@ -848,6 +870,33 @@ export default function AdminAiSettingsPage() {
                   <span>{saving ? 'Đang lưu...' : 'Lưu Cổng giải mã Video'}</span>
                 </button>
               </div>
+
+              {testResults.videoResolver && (
+                <div
+                  className={`rounded-xl p-3.5 border text-xs ${
+                    testResults.videoResolver.ok
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-rose-50 border-rose-300 text-rose-900'
+                  }`}
+                >
+                  {testResults.videoResolver.ok ? (
+                    <div className="space-y-1">
+                      <div className="font-extrabold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                        <span>
+                          Kết nối Cổng giải mã Video ({testResults.videoResolver.model}) THÀNH CÔNG! ({testResults.videoResolver.latencyMs}ms)
+                        </span>
+                      </div>
+                      <p className="italic text-emerald-800">&ldquo;{testResults.videoResolver.sampleReply}&rdquo;</p>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Kiểm tra Cổng giải mã Video thất bại: {testResults.videoResolver.error}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           </>
         )}

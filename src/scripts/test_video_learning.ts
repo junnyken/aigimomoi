@@ -15,6 +15,7 @@ import {
   extractFacebookHtmlMetadata,
   extractMediaUrlFromResolverJson,
   parseSocialVideoInput,
+  probeVideoResolverEndpoint,
 } from '../lib/ai/socialVideoExtractor';
 import { detectAndValidateMediaMime } from '../lib/ai/geminiVideoAnalyzer';
 import {
@@ -377,6 +378,106 @@ async function runTests() {
   } finally {
     global.fetch = originalFetch;
   }
+
+  // 9. Cobalt 11 Video Resolver API (Api-Key auth, picker priority & SSRF guard)
+  console.log('\n[9] Kiểm thử Cổng giải mã Video Cobalt 11 (Api-Key, picker & chống SSRF):');
+  const cobaltTunnelUrl = extractMediaUrlFromResolverJson({
+    status: 'tunnel',
+    url: 'https://dvid-cobalt.vibe.tinhgon.xyz/tunnel?id=abc123',
+    filename: 'video.mp4',
+  });
+  const cobaltPickerUrl = extractMediaUrlFromResolverJson({
+    status: 'picker',
+    picker: [
+      { type: 'photo', url: 'https://cdn.example.com/thumb.jpg' },
+      { type: 'video', url: 'https://cdn.example.com/clip.mp4' },
+    ],
+  });
+  assert(
+    cobaltTunnelUrl === 'https://dvid-cobalt.vibe.tinhgon.xyz/tunnel?id=abc123' &&
+      cobaltPickerUrl === 'https://cdn.example.com/clip.mp4',
+    'extractMediaUrlFromResolverJson giải mã đúng Cobalt tunnel & ưu tiên video trên picker'
+  );
+
+  let cobaltAuthHeader = '';
+  let cobaltBodyParsed: Record<string, unknown> = {};
+  const cobaltProbe = await probeVideoResolverEndpoint(
+    'https://dvid-cobalt.vibe.tinhgon.xyz/',
+    'https://www.facebook.com/watch/?v=3349451008573061',
+    'secret-cobalt-key',
+    {
+      resolveDns: async () => ['104.21.10.20'],
+      fetchImpl: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        cobaltAuthHeader = headers.get('Authorization') || '';
+        cobaltBodyParsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            status: 'tunnel',
+            url: 'https://dvid-cobalt.vibe.tinhgon.xyz/tunnel?id=fb1',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    }
+  );
+  assert(
+    cobaltProbe.protocol === 'cobalt' &&
+      cobaltProbe.mediaUrl === 'https://dvid-cobalt.vibe.tinhgon.xyz/tunnel?id=fb1' &&
+      cobaltAuthHeader === 'Api-Key secret-cobalt-key' &&
+      cobaltBodyParsed.downloadMode === 'auto' &&
+      cobaltBodyParsed.videoQuality === '480',
+    'probeVideoResolverEndpoint tự gửi Authorization: Api-Key & videoQuality: 480 cho máy chủ Cobalt'
+  );
+
+  const retryAttemptHeaders: string[] = [];
+  const retryProbe = await probeVideoResolverEndpoint(
+    'https://resolver.example.com/api/extract',
+    'https://www.facebook.com/watch/?v=3349451008573061',
+    'secret-cobalt-key',
+    {
+      resolveDns: async () => ['93.184.216.34'],
+      fetchImpl: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        const auth = headers.get('Authorization') || '';
+        retryAttemptHeaders.push(auth);
+        if (auth.startsWith('Bearer ')) {
+          return new Response(
+            JSON.stringify({ status: 'error', error: { code: 'error.api.auth.key.missing' } }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            status: 'redirect',
+            url: 'https://cdn.example.com/video.mp4',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    }
+  );
+  assert(
+    retryAttemptHeaders.length === 2 &&
+      retryAttemptHeaders[0] === 'Bearer secret-cobalt-key' &&
+      retryAttemptHeaders[1] === 'Api-Key secret-cobalt-key' &&
+      retryProbe.mediaUrl === 'https://cdn.example.com/video.mp4',
+    'probeVideoResolverEndpoint tự động thử lại Authorization: Api-Key khi endpoint trả error.api.auth.key.missing'
+  );
+
+  let resolverSsrfBlocked = false;
+  try {
+    await probeVideoResolverEndpoint(
+      'http://127.0.0.1/',
+      'https://www.facebook.com/watch/?v=3349451008573061',
+      'secret'
+    );
+  } catch (err) {
+    if (err instanceof UnsafeOutboundUrlError) {
+      resolverSsrfBlocked = true;
+    }
+  }
+  assert(resolverSsrfBlocked, 'probeVideoResolverEndpoint chặn URL nội bộ (127.0.0.1) bằng UnsafeOutboundUrlError');
 
   console.log(`\n=== KẾT QUẢ: ${passed}/${passed + failed} PASS (${failed} FAIL) ===`);
   if (failed > 0) {

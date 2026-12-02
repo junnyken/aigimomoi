@@ -462,7 +462,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
           if (err instanceof Error && err.name === 'AbortError') {
             setErrorMsg('Video mất quá nhiều thời gian để xử lý (> 75 giây). Bạn hãy thử cắt ngắn bớt clip hoặc nén nhẹ hơn nhé.');
           } else {
-            setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi gửi video lên Gemini 2.5 Flash.');
+            setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi gửi video lên Gemini AI.');
           }
         } finally {
           setLoading(false);
@@ -494,7 +494,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                 styleNotes: styleNotes.trim(),
               }),
             },
-            65_000
+            95_000
           );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {

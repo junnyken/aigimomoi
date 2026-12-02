@@ -444,9 +444,12 @@ export function extractMediaUrlFromResolverJson(payload: unknown): string | null
     obj.formats,
     obj.medias,
     obj.streams,
+    obj.picker,
     nestedData?.formats,
     nestedData?.medias,
     nestedData?.streams,
+    nestedData?.picker,
+    nestedResult?.picker,
   ];
 
   const scoredCandidates: Array<{ url: string; score: number }> = [];
@@ -465,10 +468,13 @@ export function extractMediaUrlFromResolverJson(payload: unknown): string | null
 
       const qualityStr = String(rec.quality || rec.resolution || rec.label || '').toLowerCase();
       const extStr = String(rec.ext || rec.mimeType || rec.type || '').toLowerCase();
+      const recType = String(rec.type || '').toLowerCase();
       const height = Number(rec.height || 0);
       const hasAudio = rec.hasAudio !== false;
 
       let score = 50;
+      if (recType === 'video') score += 30;
+      if (recType === 'photo' || recType === 'image') score -= 50;
       if (extStr.includes('mp4') || extStr.includes('video')) score += 20;
       if (!hasAudio) score -= 40;
       if (height > 0 && height <= 720) score += 25;
@@ -552,7 +558,7 @@ export async function safeDownloadMediaBuffer(
   options?: { maxBytes?: number; timeoutMs?: number }
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   const maxBytes = Math.min(options?.maxBytes || MAX_VIDEO_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES);
-  const timeoutMs = options?.timeoutMs || 20_000;
+  const timeoutMs = options?.timeoutMs || 30_000;
   let currentUrl = (await validateOutboundUrl(rawMediaUrl)).toString();
 
   for (let hop = 0; hop <= 4; hop++) {
@@ -633,51 +639,205 @@ export async function safeDownloadMediaBuffer(
   throw new UnsafeOutboundUrlError('Chuyển hướng tải video vượt quá giới hạn.', 'TOO_MANY_REDIRECTS');
 }
 
-async function resolveMediaUrlViaConfiguredEndpoint(canonicalUrl: string): Promise<string | null> {
+export interface VideoResolverProbeResult {
+  mediaUrl: string | null;
+  protocol: 'cobalt' | 'generic';
+  statusCode?: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+function formatResolverErrorMessage(
+  statusCode: number | undefined,
+  errorCode: string | undefined,
+  responseOk: boolean
+): string {
+  if (errorCode === 'error.api.auth.key.missing' || errorCode === 'error.api.auth.key.invalid') {
+    return 'Cổng Cobalt từ chối khóa xác thực (sai hoặc thiếu COBALT_API_KEY). Hãy kiểm tra lại giá trị COBALT_API_KEY.';
+  }
+  if (errorCode) {
+    return `Cổng giải mã phản hồi mã lỗi: ${errorCode}`;
+  }
+  if (responseOk) {
+    return 'Cổng giải mã không trả về đường dẫn MP4/Audio hợp lệ.';
+  }
+  if (statusCode) {
+    return `Cổng giải mã trả về HTTP ${statusCode} và không có URL video.`;
+  }
+  return 'Không thể kết nối Cổng giải mã Video.';
+}
+
+export async function probeVideoResolverEndpoint(
+  endpointUrl: string,
+  targetMediaUrl: string,
+  apiKey?: string,
+  options?: {
+    fetchImpl?: typeof fetch;
+    resolveDns?: (hostname: string) => Promise<string[]>;
+  }
+): Promise<VideoResolverProbeResult> {
+  const validatedEndpoint = await validateOutboundUrl(endpointUrl, {
+    resolveDns: options?.resolveDns,
+  });
+
+  const isLikelyCobalt =
+    validatedEndpoint.hostname.toLowerCase().includes('cobalt') ||
+    validatedEndpoint.pathname === '/' ||
+    validatedEndpoint.pathname === '';
+
+  const rawKey = (apiKey || '').trim();
+  const hasExplicitPrefix = /^(?:api-key|bearer)\s+/i.test(rawKey);
+  const fetchFn = options?.fetchImpl || fetch;
+
+  const executeAttempt = async (mode: 'cobalt' | 'generic'): Promise<VideoResolverProbeResult> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
+      if (rawKey) {
+        if (hasExplicitPrefix) {
+          headers.Authorization = rawKey;
+        } else if (mode === 'cobalt') {
+          headers.Authorization = `Api-Key ${rawKey}`;
+        } else {
+          headers.Authorization = `Bearer ${rawKey}`;
+          headers['x-api-key'] = rawKey;
+        }
+      }
+
+      const payload =
+        mode === 'cobalt'
+          ? { url: targetMediaUrl, downloadMode: 'auto', videoQuality: '480' }
+          : { url: targetMediaUrl };
+
+      const res = await fetchFn(validatedEndpoint.toString(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        redirect: 'error',
+        signal: controller.signal,
+      });
+
+      const rawText = await res.text().catch(() => '');
+      if (Buffer.byteLength(rawText, 'utf8') > 512_000) {
+        return {
+          mediaUrl: null,
+          protocol: mode,
+          statusCode: res.status,
+          errorMessage: 'Phản hồi từ Cổng giải mã vượt quá giới hạn 512 KB.',
+        };
+      }
+
+      let parsedJson: Record<string, unknown> | null = null;
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && typeof parsed === 'object') {
+          parsedJson = parsed as Record<string, unknown>;
+        }
+      } catch {
+        parsedJson = null;
+      }
+
+      const rawErrObj = parsedJson?.error;
+      const errorCode =
+        rawErrObj &&
+        typeof rawErrObj === 'object' &&
+        typeof (rawErrObj as Record<string, unknown>).code === 'string'
+          ? String((rawErrObj as Record<string, unknown>).code)
+          : undefined;
+
+      if (res.ok && parsedJson) {
+        const mediaUrl = extractMediaUrlFromResolverJson(parsedJson);
+        if (mediaUrl) {
+          return {
+            mediaUrl,
+            protocol: mode,
+            statusCode: res.status,
+          };
+        }
+      }
+
+      return {
+        mediaUrl: null,
+        protocol: mode,
+        statusCode: res.status,
+        errorCode,
+        errorMessage: formatResolverErrorMessage(res.status, errorCode, res.ok),
+      };
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      return {
+        mediaUrl: null,
+        protocol: mode,
+        errorMessage: isTimeout
+          ? 'Cổng giải mã Video phản hồi quá thời gian chờ (20 giây).'
+          : 'Không thể kết nối tới Cổng giải mã Video.',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const primaryMode: 'cobalt' | 'generic' = isLikelyCobalt ? 'cobalt' : 'generic';
+  const first = await executeAttempt(primaryMode);
+  if (first.mediaUrl) {
+    return first;
+  }
+
+  if (rawKey && !hasExplicitPrefix) {
+    if (
+      primaryMode === 'generic' &&
+      (first.errorCode?.startsWith('error.api.auth') ||
+        first.statusCode === 400 ||
+        first.statusCode === 401)
+    ) {
+      const retry = await executeAttempt('cobalt');
+      if (retry.mediaUrl) return retry;
+      return retry.errorCode || retry.statusCode ? retry : first;
+    }
+    if (
+      primaryMode === 'cobalt' &&
+      (first.statusCode === 401 || first.statusCode === 403) &&
+      !first.errorCode?.startsWith('error.api.auth')
+    ) {
+      const retry = await executeAttempt('generic');
+      if (retry.mediaUrl) return retry;
+    }
+  }
+
+  return first;
+}
+
+async function resolveMediaUrlViaConfiguredEndpoint(
+  canonicalUrl: string
+): Promise<VideoResolverProbeResult | null> {
   const aiConfig = await getEffectiveAiConfig();
   const endpointUrl = aiConfig.videoResolver.endpointUrl;
   if (!endpointUrl) return null;
 
-  const validatedEndpoint = await validateOutboundUrl(endpointUrl);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
-
   try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (aiConfig.videoResolver.apiKey) {
-      headers.Authorization = `Bearer ${aiConfig.videoResolver.apiKey}`;
-      headers['x-api-key'] = aiConfig.videoResolver.apiKey;
-    }
-
-    const res = await fetch(validatedEndpoint.toString(), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ url: canonicalUrl }),
-      redirect: 'error',
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      logger.warn('Configured video resolver endpoint returned non-OK', {
-        status: res.status,
+    const result = await probeVideoResolverEndpoint(
+      endpointUrl,
+      canonicalUrl,
+      aiConfig.videoResolver.apiKey
+    );
+    if (!result.mediaUrl) {
+      logger.warn('Configured video resolver returned no media URL', {
+        protocol: result.protocol,
+        statusCode: result.statusCode,
+        errorCode: result.errorCode,
       });
-      return null;
     }
-
-    const rawText = await res.text();
-    if (Buffer.byteLength(rawText, 'utf8') > 512_000) return null;
-    const json = JSON.parse(rawText);
-    return extractMediaUrlFromResolverJson(json);
+    return result;
   } catch (err) {
     logger.warn('Configured video resolver call failed', {
       error: err instanceof Error ? err.message : 'Request failed',
     });
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -720,7 +880,7 @@ export async function learnRecipeFromSocialVideo(params: {
   const hasGeminiKey = Boolean(aiConfig.gemini.apiKey);
 
   // Chạy song song: tải HTML công khai (timeout nhanh 8s) & hỏi cổng Resolver tùy chọn (nếu có)
-  const [pageRes, resolverMediaUrl] = await Promise.all([
+  const [pageRes, resolverProbe] = await Promise.all([
     safeFetchText(parsed.canonicalUrl, {
       timeoutMs: 8_000,
       maxBytes: 2_500_000,
@@ -728,6 +888,7 @@ export async function learnRecipeFromSocialVideo(params: {
     }).catch(() => null),
     hasGeminiKey ? resolveMediaUrlViaConfiguredEndpoint(parsed.canonicalUrl) : Promise.resolve(null),
   ]);
+  const resolverMediaUrl = resolverProbe?.mediaUrl || null;
 
   const meta = extractFacebookHtmlMetadata(pageRes?.ok ? pageRes.text : '');
   const creatorName =
@@ -806,11 +967,15 @@ function hasSubstantialRecipeDescription(description: string): boolean {
 
   // Nếu chưa xem được luồng video trực tiếp VÀ caption không chứa công thức định lượng thật -> báo user dùng nút Tải file MP4 dự phòng
   if (!geminiAnalysisText && !hasSubstantialRecipeDescription(meta.description)) {
+    const resolverHint =
+      aiConfig.videoResolver.endpointUrl && resolverProbe?.errorMessage
+        ? ` Cổng giải mã báo: ${resolverProbe.errorMessage}.`
+        : '';
     const reasonHint = !hasGeminiKey
       ? 'Chưa cấu hình Google Gemini API Key tại /editor/ai-settings và bài đăng Facebook chỉ có mô tả ngắn.'
-      : 'Facebook đang hạn chế máy chủ tải thẳng luồng video từ link này và bài đăng chỉ ghi mô tả ngắn.';
+      : `Facebook đang hạn chế máy chủ tải thẳng luồng video từ link này và bài đăng chỉ ghi mô tả ngắn.${resolverHint}`;
     throw new NeedsVideoUploadError(
-      `${reasonHint} Bạn hãy tải file video (.mp4) về máy rồi dùng tab "Tải file Video / Âm thanh" ngay bên cạnh để Gemini 2.5 Flash xem hình, đọc chữ nổi trên video và nghe tiếng Việt trực tiếp.`,
+      `${reasonHint} Bạn hãy tải file video (.mp4) về máy rồi dùng tab "Tải file Video / Âm thanh" ngay bên cạnh để Gemini AI xem hình, đọc chữ nổi trên video và nghe tiếng Việt trực tiếp.`,
       {
         platform: parsed.platform,
         videoId: parsed.videoId,
