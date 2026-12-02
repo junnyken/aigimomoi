@@ -13,7 +13,7 @@ if [ -n "${COBALT_API_KEY:-}" ]; then
       [key]: {
         name: "angimom",
         limit: 120,
-        allowedServices: ["all"]
+        allowedServices: ["facebook", "tiktok", "instagram", "youtube"]
       }
     };
     fs.writeFileSync("/tmp/cobalt-keys.json", JSON.stringify(payload, null, 2), { mode: 0o600 });
