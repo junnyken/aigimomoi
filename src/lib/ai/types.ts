@@ -8,6 +8,7 @@ export interface AiCompletionOptions {
   maxTokens?: number;
   timeoutMs?: number;
   jsonMode?: boolean;
+  disableModelFallback?: boolean;
 }
 
 export interface AiTokensUsage {

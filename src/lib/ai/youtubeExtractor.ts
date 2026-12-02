@@ -11,6 +11,12 @@ import {
 } from './recipeDraftGenerator';
 import { getEffectiveAiConfig } from './configStore';
 import {
+  getGeminiCandidateModels,
+  getGeminiGenerateTargets,
+  sanitizeGeminiErrorText,
+  isFatalGeminiAuthError,
+} from './geminiEndpoints';
+import {
   safeFetchText,
   validateOutboundUrl,
   UnsafeOutboundUrlError,
@@ -852,13 +858,8 @@ export async function extractRoadmapWithGeminiVideo(
   const apiKey = aiConfig.gemini.apiKey;
   if (!apiKey) return null;
 
-  const rawConfiguredModel = (aiConfig.gemini.model || 'gemini-2.5-flash').trim();
-  const primaryModel =
-    rawConfiguredModel === 'gemini-3.5-flash-lite' ? 'gemini-2.5-flash' : rawConfiguredModel;
-
-  const candidateModels = Array.from(
-    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.0-flash'])
-  );
+  const trimmedKey = apiKey.trim();
+  const candidateModels = getGeminiCandidateModels(aiConfig.gemini.model);
 
   const extractionPrompt = `Hãy xem và nghe toàn bộ video YouTube này${titleHint ? ` (tiêu đề: "${titleHint}")` : ''}.
 Nhiệm vụ của bạn:
@@ -869,73 +870,89 @@ Nhiệm vụ của bạn:
    - Lộ trình từng giai đoạn chế biến đúng theo trình tự thời gian trong video kèm mốc [mm:ss], mức lửa, thời gian nấu, thao tác kỹ thuật (sơ chế, ướp, chiên/xào/kho, dấu hiệu hoàn thành) và các bí quyết mà đầu bếp nhắc tới.`;
 
   for (const model of candidateModels) {
-    if (!/^[a-zA-Z0-9._-]+$/.test(model)) continue;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35_000);
+    const targets = getGeminiGenerateTargets(trimmedKey, model);
+    let allTargetsAuthFailed = true;
 
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  fileData: {
-                    fileUri: canonicalUrl,
-                  },
-                },
-                {
-                  text: extractionPrompt,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 2800,
+    for (const target of targets) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 35_000);
+
+      try {
+        const response = await fetch(target.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': trimmedKey,
           },
-        }),
-        redirect: 'error',
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        logger.warn('Gemini video multimodal extraction HTTP non-OK', {
-          model,
-          status: response.status,
-          snippet: errBody.slice(0, 180),
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    fileData: {
+                      fileUri: canonicalUrl,
+                    },
+                  },
+                  {
+                    text: extractionPrompt,
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 2800,
+            },
+          }),
+          redirect: 'error',
+          signal: controller.signal,
         });
-        if (response.status === 403 || errBody.includes('API_KEY_INVALID')) {
-          break;
+
+        if (!response.ok) {
+          const errBody = await response.text().catch(() => '');
+          logger.warn('Gemini video multimodal extraction HTTP non-OK', {
+            model,
+            backend: target.backend,
+            status: response.status,
+            snippet: sanitizeGeminiErrorText(errBody.slice(0, 180)),
+          });
+          if (!isFatalGeminiAuthError(response.status, errBody)) {
+            allTargetsAuthFailed = false;
+          }
+          continue;
         }
-        continue;
-      }
 
-      const data = await response.json();
-      const parts: Array<{ thought?: boolean; text?: string }> =
-        data?.candidates?.[0]?.content?.parts || [];
-      const text = parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
+        allTargetsAuthFailed = false;
 
-      if (text.length >= 60) {
-        return { text, model };
+        const data = await response.json();
+        const parts: Array<{ thought?: boolean; text?: string }> =
+          data?.candidates?.[0]?.content?.parts || [];
+        const text = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+
+        if (text.length >= 60) {
+          return { text, model };
+        }
+        break;
+      } catch (err) {
+        allTargetsAuthFailed = false;
+        const rawMsg = err instanceof Error ? err.message : 'Request failed';
+        logger.warn('Gemini video multimodal extraction failed', {
+          model,
+          backend: target.backend,
+          error: sanitizeGeminiErrorText(rawMsg),
+        });
+      } finally {
+        clearTimeout(timer);
       }
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : 'Request failed';
-      logger.warn('Gemini video multimodal extraction failed', {
-        model,
-        error: rawMsg.replace(/key=[^&\s]+/gi, 'key=***'),
-      });
-    } finally {
-      clearTimeout(timer);
+    }
+
+    if (allTargetsAuthFailed) {
+      break;
     }
   }
 

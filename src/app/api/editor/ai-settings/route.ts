@@ -311,6 +311,7 @@ export async function POST(request: NextRequest) {
         maxTokens: 120,
         temperature: 0.2,
         timeoutMs: 15000,
+        disableModelFallback: true,
       });
     } else if (targetProvider === 'openai') {
       const oa = new OpenAiProvider(

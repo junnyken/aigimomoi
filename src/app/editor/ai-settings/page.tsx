@@ -581,7 +581,7 @@ export default function AdminAiSettingsPage() {
                       3. Cấu hình Google Gemini Vision (Chuyên Quét Ảnh Món Ăn &amp; Tính Kcal)
                     </h3>
                     <p className="text-xs text-[#7C6A59]">
-                      Dùng để nhận diện hình ảnh khi khách chụp đĩa ăn. Lấy khóa miễn phí tại{' '}
+                      Dùng để nhận diện hình ảnh đĩa ăn &amp; phân tích video công thức. Lấy khóa miễn phí tại{' '}
                       <a
                         href="https://aistudio.google.com/apikey"
                         target="_blank"
@@ -590,7 +590,7 @@ export default function AdminAiSettingsPage() {
                       >
                         aistudio.google.com/apikey
                       </a>{' '}
-                      (bắt đầu bằng <code className="bg-stone-100 px-1 rounded">AIzaSy...</code>)
+                      (<code className="bg-stone-100 px-1 rounded">AIzaSy...</code> khuyến nghị cho video 12–45 MB; cũng hỗ trợ khóa Vertex AI Express <code className="bg-stone-100 px-1 rounded">AQ....</code>)
                     </p>
                   </div>
                 </div>
@@ -626,14 +626,14 @@ export default function AdminAiSettingsPage() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2 space-y-1.5">
                   <label className="block text-xs font-bold text-[#2D2A26]">
-                    Nhập Google Gemini API Key mới (Dán mã AIzaSy... vào đây để thay khóa cũ bị chết)
+                    Nhập Google Gemini API Key mới (Hỗ trợ cả mã AIzaSy... và AQ....)
                   </label>
                   <div className="relative">
                     <input
                       type={showGeminiKey ? 'text' : 'password'}
                       value={geminiInputKey}
                       onChange={(e) => setGeminiInputKey(e.target.value)}
-                      placeholder="AIzaSyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                      placeholder="AIzaSy... hoặc AQ...."
                       autoComplete="off"
                       className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#D8C7B0] bg-[#FAF7F0] text-sm font-mono focus:outline-none focus:border-[#3F6240]"
                     />
@@ -713,19 +713,37 @@ export default function AdminAiSettingsPage() {
                     <div className="space-y-1 font-bold">
                       <div className="flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                        <span>Khóa Gemini hiện tại bị lỗi / đã chết: {testResults.gemini.error}</span>
+                        <span>Kiểm tra kết nối Gemini thất bại: {testResults.gemini.error}</span>
                       </div>
                       <p className="text-[11px] font-normal text-rose-800">
-                        👉 Cách khắc phục 30 giây: Truy cập{' '}
-                        <a
-                          href="https://aistudio.google.com/apikey"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline font-bold"
-                        >
-                          aistudio.google.com/apikey
-                        </a>
-                        , bấm <strong>Create API key</strong>, dán mã <code className="bg-white px-1 rounded">AIzaSy...</code> vào ô bên trên rồi bấm <strong>Lưu Khóa Gemini &amp; Cấu Hình</strong>.
+                        {testResults.gemini.error?.includes('429') ||
+                        testResults.gemini.error?.includes('RESOURCE_EXHAUSTED') ? (
+                          <>
+                            👉 Khóa của bạn vẫn hợp lệ nhưng dự án Google đang chạm ngưỡng hạn mức (Quota/Rate Limit 429). Hãy đợi ít phút hoặc tạo khóa mới tại{' '}
+                            <a
+                              href="https://aistudio.google.com/apikey"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline font-bold"
+                            >
+                              aistudio.google.com/apikey
+                            </a>
+                            .
+                          </>
+                        ) : (
+                          <>
+                            👉 Cách khắc phục: Nếu đang dùng khóa <code className="bg-white px-1 rounded">AQ....</code>, kiểm tra quyền Vertex AI Express Mode hoặc tạo khóa <code className="bg-white px-1 rounded">AIzaSy...</code> tại{' '}
+                            <a
+                              href="https://aistudio.google.com/apikey"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline font-bold"
+                            >
+                              aistudio.google.com/apikey
+                            </a>
+                            , dán vào ô bên trên rồi bấm <strong>Lưu Khóa Gemini &amp; Cấu Hình</strong>.
+                          </>
+                        )}
                       </p>
                     </div>
                   )}

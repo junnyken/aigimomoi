@@ -3,6 +3,13 @@ import { VIETNAMESE_STANDARD_FCT, type StandardNutritionItem } from '@/lib/nutri
 import { checkRateLimit, getClientIp } from '@/lib/auth/rateLimit';
 import { isCrossSiteRequest } from '@/lib/http/sameOrigin';
 import { getEffectiveAiConfig } from '@/lib/ai/configStore';
+import {
+  getGeminiCandidateModels,
+  getGeminiGenerateTargets,
+  supportsDisableThinking,
+  sanitizeGeminiErrorText,
+  isFatalGeminiAuthError,
+} from '@/lib/ai/geminiEndpoints';
 import { aiGateway } from '@/lib/ai/gateway';
 import { logger } from '@/lib/logger';
 
@@ -339,23 +346,10 @@ async function callGeminiVision(
     };
   }
 
-  const rawConfiguredModel =
-    effectiveCfg.gemini.model === 'gemini-3.5-flash-lite'
-      ? 'gemini-2.5-flash'
-      : effectiveCfg.gemini.model;
-
-  const candidateModels = Array.from(
-    new Set(
-      [
-        rawConfiguredModel,
-        process.env.GEMINI_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-2.5-flash-lite',
-        'gemini-1.5-flash',
-      ].filter((m): m is string => Boolean(m && m.trim() && m !== 'gemini-3.5-flash-lite'))
-    )
-  );
+  const trimmedApiKey = apiKey.trim();
+  const candidateModels = getGeminiCandidateModels(effectiveCfg.gemini.model, {
+    envModel: process.env.GEMINI_MODEL,
+  });
 
   const systemInstruction = `Bạn là Chuyên gia Dinh dưỡng Lâm sàng Việt Nam & Chuyên gia AI Thị giác Thực phẩm (chuẩn Cal AI / SnapCalorie / Google Nutrition5k) của hệ thống "Ăn Gì Mom".
 Nhiệm vụ: Áp dụng quy trình 4 bước thị giác máy tính để bóc tách chính xác TỪNG THÀNH PHẦN trên đĩa ăn (bao gồm cả món cơm gia đình Việt Nam như thịt kho, cá kho, canh chua, rau xào lẫn đĩa Eat Clean / Gym):
@@ -406,127 +400,146 @@ Quy tắc bắt buộc:
   let sawQuotaLimit = false;
 
   for (const modelName of candidateModels) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 16000);
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.2,
+      maxOutputTokens: 4096,
+      responseMimeType: 'application/json',
+    };
+    if (supportsDisableThinking(modelName)) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
 
-    try {
-      const generationConfig: Record<string, unknown> = {
-        temperature: 0.2,
-        maxOutputTokens: 4096,
-        responseMimeType: 'application/json',
-      };
-      if (modelName.startsWith('gemini-2.5') && !modelName.includes('lite')) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
+    const targets = getGeminiGenerateTargets(trimmedApiKey, modelName);
+    let allTargetsAuthOrBadRequest = true;
+    let allTargetsFatalAuth = true;
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey.trim()}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inline_data: {
-                    mime_type: mimeType || 'image/jpeg',
-                    data: imageBase64,
+    for (const target of targets) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 16000);
+
+      try {
+        const res = await fetch(target.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': trimmedApiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    inline_data: {
+                      mime_type: mimeType || 'image/jpeg',
+                      data: imageBase64,
+                    },
                   },
-                },
-                { text: userPrompt },
-              ],
-            },
-          ],
-          generationConfig,
-        }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        const errTxt = await res.text();
-        logger.warn(`Gemini Vision model ${modelName} returned ${res.status}`, {
-          error: errTxt.slice(0, 220),
+                  { text: userPrompt },
+                ],
+              },
+            ],
+            generationConfig,
+          }),
+          signal: controller.signal,
         });
-        if (
-          res.status === 400 ||
-          res.status === 401 ||
-          res.status === 403 ||
-          errTxt.includes('API_KEY_INVALID') ||
-          errTxt.includes('API key expired') ||
-          errTxt.includes('API key not valid')
-        ) {
-          sawInvalidKey = true;
-        } else if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
-          sawQuotaLimit = true;
+
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => '');
+          logger.warn(`Gemini Vision model ${modelName} (${target.backend}) returned ${res.status}`, {
+            error: sanitizeGeminiErrorText(errTxt.slice(0, 220)),
+          });
+          const isAuthLike =
+            isFatalGeminiAuthError(res.status, errTxt) || res.status === 400;
+          if (!isAuthLike) {
+            allTargetsAuthOrBadRequest = false;
+          }
+          if (!isFatalGeminiAuthError(res.status, errTxt)) {
+            allTargetsFatalAuth = false;
+          }
+          if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
+            sawQuotaLimit = true;
+          }
+          continue;
         }
-        continue;
+
+        allTargetsAuthOrBadRequest = false;
+        allTargetsFatalAuth = false;
+
+        const data = await res.json();
+        const parts: Array<{ text?: string; thought?: boolean }> =
+          data.candidates?.[0]?.content?.parts || [];
+        const nonThoughtParts = parts.filter((p) => !p.thought && typeof p.text === 'string');
+        const rawText = (nonThoughtParts.length > 0 ? nonThoughtParts : parts)
+          .map((p) => p.text || '')
+          .join('')
+          .trim();
+
+        if (!rawText) break;
+
+        const cleanedJson = extractJsonObject(rawText);
+        const parsed = JSON.parse(cleanedJson);
+        if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+          break;
+        }
+
+        const enrichedItems = parsed.items
+          .slice(0, 10)
+          .map((it: Partial<ScannedFoodItem>, idx: number) => enrichItemWithFct(it, idx));
+
+        const detectedOil: 'NONE' | 'LIGHT_OIL' | 'SAUCE_RICH' =
+          parsed.detectedOilLevel === 'NONE' ||
+          parsed.detectedOilLevel === 'LIGHT_OIL' ||
+          parsed.detectedOilLevel === 'SAUCE_RICH'
+            ? parsed.detectedOilLevel
+            : 'LIGHT_OIL';
+
+        const aiTips = Array.isArray(parsed.improvementTips)
+          ? parsed.improvementTips.map((t: unknown) => String(t).trim()).filter(Boolean)
+          : [];
+
+        return {
+          result: {
+            dishTitle: String(parsed.dishTitle || 'Đĩa Ăn Dinh Dưỡng Đã Quét'),
+            mealFormat:
+              parsed.mealFormat === 'DAILY_3_MEALS' || parsed.mealFormat === 'FAMILY_TRAY'
+                ? parsed.mealFormat
+                : 'SINGLE_PLATE',
+            healthScore: Math.min(100, Math.max(40, Number(parsed.healthScore) || 88)),
+            overallConfidence: Math.min(98, Math.max(82, Number(parsed.overallConfidence) || 93)),
+            visualAnchorNote: String(
+              parsed.visualAnchorNote ||
+                `Đếm ${enrichedItems.length} thành phần trên đĩa + đối chiếu tỷ lệ lòng đĩa tiêu chuẩn 22cm`
+            ),
+            detectedOilLevel: detectedOil,
+            coachSummary: String(
+              parsed.coachSummary ||
+                'Đĩa ăn có sự kết hợp hài hòa giữa nhóm rau củ giàu chất xơ, đạm nạc và tinh bột tốt.'
+            ),
+            improvementTips:
+              aiTips.length >= 2 ? aiTips.slice(0, 3) : buildImprovementTipsForPlate(enrichedItems, detectedOil),
+            items: enrichedItems,
+            provider: `gemini-vision (${modelName})`,
+            visionStatus: 'OK',
+          },
+        };
+      } catch (err) {
+        allTargetsAuthOrBadRequest = false;
+        allTargetsFatalAuth = false;
+        logger.warn(`Gemini Vision model ${modelName} (${target.backend}) failed, trying next`, {
+          error: sanitizeGeminiErrorText(err instanceof Error ? err.message : String(err)),
+        });
+      } finally {
+        clearTimeout(timeoutId);
       }
+    }
 
-      const data = await res.json();
-      const parts: Array<{ text?: string; thought?: boolean }> =
-        data.candidates?.[0]?.content?.parts || [];
-      const nonThoughtParts = parts.filter((p) => !p.thought && typeof p.text === 'string');
-      const rawText = (nonThoughtParts.length > 0 ? nonThoughtParts : parts)
-        .map((p) => p.text || '')
-        .join('')
-        .trim();
-
-      if (!rawText) continue;
-
-      const cleanedJson = extractJsonObject(rawText);
-      const parsed = JSON.parse(cleanedJson);
-      if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
-        continue;
-      }
-
-      const enrichedItems = parsed.items
-        .slice(0, 10)
-        .map((it: Partial<ScannedFoodItem>, idx: number) => enrichItemWithFct(it, idx));
-
-      const detectedOil: 'NONE' | 'LIGHT_OIL' | 'SAUCE_RICH' =
-        parsed.detectedOilLevel === 'NONE' ||
-        parsed.detectedOilLevel === 'LIGHT_OIL' ||
-        parsed.detectedOilLevel === 'SAUCE_RICH'
-          ? parsed.detectedOilLevel
-          : 'LIGHT_OIL';
-
-      const aiTips = Array.isArray(parsed.improvementTips)
-        ? parsed.improvementTips.map((t: unknown) => String(t).trim()).filter(Boolean)
-        : [];
-
-      return {
-        result: {
-          dishTitle: String(parsed.dishTitle || 'Đĩa Ăn Dinh Dưỡng Đã Quét'),
-          mealFormat:
-            parsed.mealFormat === 'DAILY_3_MEALS' || parsed.mealFormat === 'FAMILY_TRAY'
-              ? parsed.mealFormat
-              : 'SINGLE_PLATE',
-          healthScore: Math.min(100, Math.max(40, Number(parsed.healthScore) || 88)),
-          overallConfidence: Math.min(98, Math.max(82, Number(parsed.overallConfidence) || 93)),
-          visualAnchorNote: String(
-            parsed.visualAnchorNote ||
-              `Đếm ${enrichedItems.length} thành phần trên đĩa + đối chiếu tỷ lệ lòng đĩa tiêu chuẩn 22cm`
-          ),
-          detectedOilLevel: detectedOil,
-          coachSummary: String(
-            parsed.coachSummary ||
-              'Đĩa ăn có sự kết hợp hài hòa giữa nhóm rau củ giàu chất xơ, đạm nạc và tinh bột tốt.'
-          ),
-          improvementTips:
-            aiTips.length >= 2 ? aiTips.slice(0, 3) : buildImprovementTipsForPlate(enrichedItems, detectedOil),
-          items: enrichedItems,
-          provider: `gemini-vision (${modelName})`,
-          visionStatus: 'OK',
-        },
-      };
-    } catch (err) {
-      logger.warn(`Gemini Vision model ${modelName} failed, trying next model`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      clearTimeout(timeoutId);
+    if (allTargetsAuthOrBadRequest) {
+      sawInvalidKey = true;
+    }
+    if (allTargetsFatalAuth) {
+      break;
     }
   }
 
@@ -838,85 +851,98 @@ async function callVisionJsonObject(
   let sawQuotaLimit = false;
 
   if (geminiKey && imageBase64) {
-    const rawConfiguredModel =
-      effectiveCfg.gemini.model === 'gemini-3.5-flash-lite'
-        ? 'gemini-2.5-flash'
-        : effectiveCfg.gemini.model;
-
-    const candidateModels = Array.from(
-      new Set(
-        [
-          rawConfiguredModel,
-          process.env.GEMINI_MODEL,
-          'gemini-2.5-flash',
-          'gemini-2.0-flash',
-          'gemini-2.5-flash-lite',
-        ].filter((m): m is string => Boolean(m && m.trim() && m !== 'gemini-3.5-flash-lite'))
-      )
-    );
+    const candidateModels = getGeminiCandidateModels(effectiveCfg.gemini.model, {
+      envModel: process.env.GEMINI_MODEL,
+    });
 
     for (const modelName of candidateModels) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 16000);
-      try {
-        const generationConfig: Record<string, unknown> = {
-          temperature: 0.2,
-          maxOutputTokens: 2500,
-          responseMimeType: 'application/json',
-        };
-        if (modelName.startsWith('gemini-2.5') && !modelName.includes('lite')) {
-          generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        }
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${geminiKey}`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    inline_data: {
-                      mime_type: mimeType || 'image/jpeg',
-                      data: imageBase64,
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.2,
+        maxOutputTokens: 2500,
+        responseMimeType: 'application/json',
+      };
+      if (supportsDisableThinking(modelName)) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
+      const targets = getGeminiGenerateTargets(geminiKey, modelName);
+      let allTargetsAuthOrBadRequest = true;
+      let allTargetsFatalAuth = true;
+
+      for (const target of targets) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 16000);
+        try {
+          const res = await fetch(target.endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      inline_data: {
+                        mime_type: mimeType || 'image/jpeg',
+                        data: imageBase64,
+                      },
                     },
-                  },
-                  { text: userPrompt },
-                ],
-              },
-            ],
-            generationConfig,
-          }),
-          signal: controller.signal,
-        });
+                    { text: userPrompt },
+                  ],
+                },
+              ],
+              generationConfig,
+            }),
+            signal: controller.signal,
+          });
 
-        if (!res.ok) {
-          const errTxt = await res.text();
-          if (res.status === 400 || res.status === 401 || res.status === 403 || errTxt.includes('API_KEY_INVALID')) {
-            sawInvalidKey = true;
-          } else if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
-            sawQuotaLimit = true;
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            const isAuthLike =
+              isFatalGeminiAuthError(res.status, errTxt) || res.status === 400;
+            if (!isAuthLike) {
+              allTargetsAuthOrBadRequest = false;
+            }
+            if (!isFatalGeminiAuthError(res.status, errTxt)) {
+              allTargetsFatalAuth = false;
+            }
+            if (res.status === 429 || errTxt.includes('RESOURCE_EXHAUSTED')) {
+              sawQuotaLimit = true;
+            }
+            continue;
           }
-          continue;
-        }
 
-        const data = await res.json();
-        const parts: Array<{ text?: string; thought?: boolean }> =
-          data.candidates?.[0]?.content?.parts || [];
-        const nonThought = parts.filter((p) => !p.thought && typeof p.text === 'string');
-        const rawText = (nonThought.length > 0 ? nonThought : parts)
-          .map((p) => p.text || '')
-          .join('')
-          .trim();
-        if (!rawText) continue;
-        const parsed = JSON.parse(extractJsonObject(rawText)) as Record<string, unknown>;
-        return { parsed, provider: `gemini-vision (${modelName})` };
-      } catch {
-        // try next model
-      } finally {
-        clearTimeout(timeoutId);
+          allTargetsAuthOrBadRequest = false;
+          allTargetsFatalAuth = false;
+
+          const data = await res.json();
+          const parts: Array<{ text?: string; thought?: boolean }> =
+            data.candidates?.[0]?.content?.parts || [];
+          const nonThought = parts.filter((p) => !p.thought && typeof p.text === 'string');
+          const rawText = (nonThought.length > 0 ? nonThought : parts)
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
+          if (!rawText) break;
+          const parsed = JSON.parse(extractJsonObject(rawText)) as Record<string, unknown>;
+          return { parsed, provider: `gemini-vision (${modelName})` };
+        } catch {
+          allTargetsAuthOrBadRequest = false;
+          allTargetsFatalAuth = false;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }
+
+      if (allTargetsAuthOrBadRequest) {
+        sawInvalidKey = true;
+      }
+      if (allTargetsFatalAuth) {
+        break;
       }
     }
   }

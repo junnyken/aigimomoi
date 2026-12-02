@@ -910,7 +910,7 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 
 | # | Kiểm tra | Kết quả |
 |---|---|---|
-| 1 | **Kiểm thử Video Đa Nền Tảng (`test_video_learning.ts`)**: Nhận diện link Facebook Watch/Reel & TikTok, chặn SSRF tên miền ngoài, bóc tách HTML & JSON resolver, kiểm tra magic bytes MP4/M4A/WebM/MP3 (chặn HTML giả), đủ 7 vai trò chuẩn `meal_role` (`DIPPING_SAUCE`, `DESSERT`, `BEVERAGE`), test ngắt stream treo (`safeFetchText` AbortError `< 1s`) & kiểm định tĩnh CSRF/RBAC/RateLimit/45MB trên `/api/ai/video-learn` + SSRF guard trên `/api/editor/ai-settings` | PASS (`25/25`) |
+| 1 | **Kiểm thử Video Đa Nền Tảng & Gemini Endpoints (`test_video_learning.ts`)**: Nhận diện link Facebook Watch/Reel & TikTok, chặn SSRF tên miền ngoài, bóc tách HTML & JSON resolver, kiểm tra magic bytes MP4/M4A/WebM/MP3 (chặn HTML giả), đủ 7 vai trò chuẩn `meal_role` (`DIPPING_SAUCE`, `DESSERT`, `BEVERAGE`), test ngắt stream treo (`safeFetchText` AbortError `< 1s`), test định tuyến endpoint Gemini (`AQ.` Vertex Express `aiplatform.googleapis.com` vs `AIzaSy` AI Studio), giữ nguyên lỗi gốc model chính (không che bằng `gemini-1.5-flash`) & kiểm định tĩnh CSRF/RBAC/RateLimit/45MB trên `/api/ai/video-learn` + SSRF guard trên `/api/editor/ai-settings` | PASS (`31/31`) |
 | 2 | **Kiểm thử Module YouTube (`test_youtube_learning.ts`)**: Toàn bộ parser URL/phụ đề/Atom RSS & chốt bảo mật | PASS (`27/27`) |
 | 3 | **Kiểm thử Trung thực Dữ liệu (`npx tsx src/scripts/test_data_honesty.ts`)**: Toàn bộ 38/38 ca kiểm thử D23 & R1 | PASS (`38/38`) |
 | 4 | **Kiểm thử Bảo mật Webapp (`npm run test:security`)**: Toàn bộ 66/66 ca kiểm thử F-01 → F-07 | PASS (`66/66`) |

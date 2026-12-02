@@ -4,6 +4,13 @@
 
 import { getEffectiveAiConfig } from './configStore';
 import {
+  getGeminiCandidateModels,
+  getGeminiGenerateTargets,
+  isVertexExpressKey,
+  sanitizeGeminiErrorText,
+  isFatalGeminiAuthError,
+} from './geminiEndpoints';
+import {
   normalizeAiRecipeRole,
   type AiRecipeRole,
 } from './recipeDraftGenerator';
@@ -22,10 +29,6 @@ export interface GeminiMediaAnalysisResult {
   model: string;
   isCookingVideo: boolean;
   suggestedRole?: AiRecipeRole;
-}
-
-function sanitizeErrorText(msg: string): string {
-  return (msg || 'Unknown error').replace(/key=[^&\s"']+/gi, 'key=***');
 }
 
 /**
@@ -142,7 +145,8 @@ async function uploadBufferToGeminiFileApi(params: {
   apiKey: string;
   displayName?: string;
 }): Promise<{ fileName: string; fileUri: string }> {
-  const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${params.apiKey}`;
+  const apiKey = params.apiKey.trim();
+  const startUrl = 'https://generativelanguage.googleapis.com/upload/v1beta/files';
   const startController = new AbortController();
   const startTimer = setTimeout(() => startController.abort(), 20_000);
 
@@ -151,6 +155,7 @@ async function uploadBufferToGeminiFileApi(params: {
     const startRes = await fetch(startUrl, {
       method: 'POST',
       headers: {
+        'x-goog-api-key': apiKey,
         'X-Goog-Upload-Protocol': 'resumable',
         'X-Goog-Upload-Command': 'start',
         'X-Goog-Upload-Header-Content-Length': String(params.buffer.byteLength),
@@ -168,7 +173,17 @@ async function uploadBufferToGeminiFileApi(params: {
 
     if (!startRes.ok) {
       const errText = await startRes.text().catch(() => '');
-      throw new Error(`Không thể khởi tạo phiên tải video lên Gemini [${startRes.status}]: ${sanitizeErrorText(errText.slice(0, 180))}`);
+      if (
+        (startRes.status === 401 || startRes.status === 403 || startRes.status === 404) &&
+        isVertexExpressKey(apiKey)
+      ) {
+        throw new Error(
+          'Khóa Vertex AI Express (AQ....) chỉ hỗ trợ gửi trực tiếp video/âm thanh ≤ 12 MB (không dùng File API 12–45 MB của Google AI Studio). Hãy nén tệp dưới 12 MB hoặc dùng khóa Google AI Studio (AIzaSy...) cho tệp 12–45 MB.'
+        );
+      }
+      throw new Error(
+        `Không thể khởi tạo phiên tải video lên Gemini [${startRes.status}]: ${sanitizeGeminiErrorText(errText.slice(0, 180))}`
+      );
     }
 
     uploadUrl = startRes.headers.get('x-goog-upload-url') || '';
@@ -201,7 +216,9 @@ async function uploadBufferToGeminiFileApi(params: {
 
     if (!uploadRes.ok) {
       const errText = await uploadRes.text().catch(() => '');
-      throw new Error(`Tải video lên Gemini thất bại [${uploadRes.status}]: ${sanitizeErrorText(errText.slice(0, 180))}`);
+      throw new Error(
+        `Tải video lên Gemini thất bại [${uploadRes.status}]: ${sanitizeGeminiErrorText(errText.slice(0, 180))}`
+      );
     }
 
     const uploadedJson = (await uploadRes.json()) as {
@@ -226,8 +243,12 @@ async function uploadBufferToGeminiFileApi(params: {
       const statusTimer = setTimeout(() => statusController.abort(), 8000);
       try {
         const checkRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${params.apiKey}`,
-          { redirect: 'error', signal: statusController.signal }
+          `https://generativelanguage.googleapis.com/v1beta/${fileName}`,
+          {
+            headers: { 'x-goog-api-key': apiKey },
+            redirect: 'error',
+            signal: statusController.signal,
+          }
         );
         if (checkRes.ok) {
           const checkJson = (await checkRes.json()) as { state?: string; uri?: string };
@@ -247,7 +268,7 @@ async function uploadBufferToGeminiFileApi(params: {
   }
 
   if (fileState !== 'ACTIVE') {
-    await deleteGeminiUploadedFile(fileName, params.apiKey).catch(() => {});
+    await deleteGeminiUploadedFile(fileName, apiKey).catch(() => {});
     throw new Error('Video xử lý quá thời gian chờ trên Gemini. Bạn có thể cắt ngắn bớt video hoặc dùng tệp âm thanh nhẹ hơn.');
   }
 
@@ -259,8 +280,9 @@ async function deleteGeminiUploadedFile(fileName: string, apiKey: string): Promi
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`, {
+    await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}`, {
       method: 'DELETE',
+      headers: { 'x-goog-api-key': apiKey.trim() },
       redirect: 'error',
       signal: controller.signal,
     });
@@ -279,20 +301,14 @@ export async function analyzeMediaBufferWithGemini(params: {
   platformHint?: string;
 }): Promise<GeminiMediaAnalysisResult> {
   const aiConfig = await getEffectiveAiConfig();
-  const apiKey = aiConfig.gemini.apiKey;
+  const apiKey = (aiConfig.gemini.apiKey || '').trim();
   if (!apiKey) {
     throw new Error(
       'Chưa cấu hình Google Gemini API Key trong /editor/ai-settings để AI xem video, đọc chữ nổi và nghe lời nói.'
     );
   }
 
-  const rawConfiguredModel = (aiConfig.gemini.model || 'gemini-2.5-flash').trim();
-  const primaryModel =
-    rawConfiguredModel === 'gemini-3.5-flash-lite' ? 'gemini-2.5-flash' : rawConfiguredModel;
-
-  const candidateModels = Array.from(
-    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.0-flash'])
-  );
+  const candidateModels = getGeminiCandidateModels(aiConfig.gemini.model);
 
   const promptText = buildMultimodalExtractionPrompt({
     titleHint: params.titleHint,
@@ -301,6 +317,7 @@ export async function analyzeMediaBufferWithGemini(params: {
 
   const useInline = params.buffer.byteLength <= INLINE_MEDIA_MAX_BYTES;
   let uploadedFile: { fileName: string; fileUri: string } | null = null;
+  let primaryModelError: Error | null = null;
   let lastError: Error | null = null;
 
   try {
@@ -328,87 +345,112 @@ export async function analyzeMediaBufferWithGemini(params: {
         };
 
     for (const model of candidateModels) {
-      if (!/^[a-zA-Z0-9._-]+$/.test(model)) continue;
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 40_000);
+      const targets = getGeminiGenerateTargets(apiKey, model, { aiStudioOnly: !useInline });
+      let allTargetsAuthFailed = true;
+      let timedOut = false;
 
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [mediaPart, { text: promptText }],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.2,
-              maxOutputTokens: 3200,
+      for (const target of targets) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 40_000);
+        const tag = targets.length > 1 ? `${model} @ ${target.backend}` : model;
+
+        try {
+          const res = await fetch(target.endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
             },
-          }),
-          redirect: 'error',
-          signal: controller.signal,
-        });
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [mediaPart, { text: promptText }],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.2,
+                maxOutputTokens: 3200,
+              },
+            }),
+            redirect: 'error',
+            signal: controller.signal,
+          });
 
-        if (!res.ok) {
-          const errBody = await res.text().catch(() => '');
-          lastError = new Error(
-            `Gemini API [${res.status}] (${model}): ${sanitizeErrorText(errBody.slice(0, 180))}`
-          );
-          if (res.status === 403 || errBody.includes('API_KEY_INVALID') || errBody.includes('leaked')) {
-            throw lastError;
+          if (!res.ok) {
+            const errBody = await res.text().catch(() => '');
+            const errObj = new Error(
+              `Gemini API [${res.status}] (${tag}): ${sanitizeGeminiErrorText(errBody.slice(0, 180))}`
+            );
+            if (model === candidateModels[0] && !primaryModelError) {
+              primaryModelError = errObj;
+            }
+            lastError = errObj;
+            if (!isFatalGeminiAuthError(res.status, errBody)) {
+              allTargetsAuthFailed = false;
+            }
+            continue;
           }
-          continue;
-        }
 
-        const data = await res.json();
-        const parts: Array<{ thought?: boolean; text?: string }> =
-          data?.candidates?.[0]?.content?.parts || [];
-        const text = parts
-          .filter((p) => !p.thought && typeof p.text === 'string')
-          .map((p) => p.text)
-          .join('\n')
-          .trim();
+          allTargetsAuthFailed = false;
 
-        if (text.length >= 60) {
-          const isCookingVideo = !/LOAI_VIDEO\s*:\s*KHONG_PHAI_NAU_AN/i.test(text);
-          const roleMatch = text.match(
-            /VAI_TRO\s*:\s*(MAIN|SOUP|SIDE|DIPPING_SAUCE|ONE_DISH_MEAL|DESSERT|BEVERAGE)/i
-          );
-          const suggestedRole = roleMatch
-            ? normalizeAiRecipeRole(roleMatch[1].toUpperCase(), 'MAIN')
-            : undefined;
+          const data = await res.json();
+          const parts: Array<{ thought?: boolean; text?: string }> =
+            data?.candidates?.[0]?.content?.parts || [];
+          const text = parts
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('\n')
+            .trim();
 
-          return {
-            text,
-            model,
-            isCookingVideo,
-            suggestedRole,
-          };
-        }
-      } catch (err) {
-        const isTimeout = err instanceof Error && err.name === 'AbortError';
-        const msg = sanitizeErrorText(
-          isTimeout
-            ? 'Gemini phân tích video vượt quá 40 giây'
-            : err instanceof Error
-            ? err.message
-            : 'Gemini request failed'
-        );
-        lastError = new Error(msg);
-        logger.warn('Gemini multimodal media analysis failed', { model, error: msg });
-        if (isTimeout || msg.includes('API_KEY_INVALID') || msg.includes('[403]')) {
+          if (text.length >= 60) {
+            const isCookingVideo = !/LOAI_VIDEO\s*:\s*KHONG_PHAI_NAU_AN/i.test(text);
+            const roleMatch = text.match(
+              /VAI_TRO\s*:\s*(MAIN|SOUP|SIDE|DIPPING_SAUCE|ONE_DISH_MEAL|DESSERT|BEVERAGE)/i
+            );
+            const suggestedRole = roleMatch
+              ? normalizeAiRecipeRole(roleMatch[1].toUpperCase(), 'MAIN')
+              : undefined;
+
+            return {
+              text,
+              model,
+              isCookingVideo,
+              suggestedRole,
+            };
+          }
           break;
+        } catch (err) {
+          allTargetsAuthFailed = false;
+          const isTimeout = err instanceof Error && err.name === 'AbortError';
+          const msg = sanitizeGeminiErrorText(
+            isTimeout
+              ? `Gemini (${tag}) phân tích video vượt quá 40 giây`
+              : err instanceof Error
+              ? err.message
+              : 'Gemini request failed'
+          );
+          const errObj = new Error(msg);
+          if (model === candidateModels[0] && !primaryModelError) {
+            primaryModelError = errObj;
+          }
+          lastError = errObj;
+          logger.warn('Gemini multimodal media analysis failed', { model, backend: target.backend, error: msg });
+          if (isTimeout) {
+            timedOut = true;
+            break;
+          }
+        } finally {
+          clearTimeout(timer);
         }
-      } finally {
-        clearTimeout(timer);
+      }
+
+      if (timedOut || allTargetsAuthFailed) {
+        break;
       }
     }
 
-    throw lastError || new Error('Gemini chưa thể phân tích nội dung video/âm thanh này.');
+    throw primaryModelError || lastError || new Error('Gemini chưa thể phân tích nội dung video/âm thanh này.');
   } finally {
     if (uploadedFile) {
       await deleteGeminiUploadedFile(uploadedFile.fileName, apiKey).catch(() => {});
