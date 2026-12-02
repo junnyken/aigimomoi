@@ -1,7 +1,7 @@
 // Social Video (Facebook Watch/Reel & TikTok) + Uploaded Media Recipe Learner
 // Invariants Gate P4 & D23:
 // - Chỉ kết nối tới tên miền mạng xã hội được phép hoặc Resolver endpoint Admin cấu hình qua lớp SSRF validateOutboundUrl.
-// - Tải luồng media tạm trong bộ nhớ có kiểm tra redirect + magic bytes + giới hạn 45 MB, không lưu trữ lại tệp vi phạm bản quyền.
+// - Tải luồng media tạm trong bộ nhớ có kiểm tra redirect + magic bytes + giới hạn 100 MB, không lưu trữ lại tệp vi phạm bản quyền.
 // - Luôn biên soạn lại bằng văn phong gốc Bếp Việt Ăn Gì Mom và lưu trạng thái DRAFT + AI_ASSISTED.
 
 import crypto from 'node:crypto';
@@ -31,6 +31,7 @@ export type ExtendedVideoExtractMethod =
   | 'GEMINI_VIDEO'
   | 'GEMINI_SOCIAL_VIDEO'
   | 'GEMINI_RESOLVER_VIDEO'
+  | 'GEMINI_RESOLVER_AUDIO'
   | 'GEMINI_UPLOAD_VIDEO'
   | 'DESCRIPTION';
 
@@ -429,7 +430,7 @@ export function extractFacebookHtmlMetadata(html: string): FacebookHtmlMetadata 
 
 /**
  * Bóc tách URL tải media phù hợp nhất từ JSON trả về của Resolver endpoint tùy chọn.
- * Ưu tiên video SD/<=720p hoặc M4A/MP3 để tải nhanh và nằm dưới ngưỡng 45 MB.
+ * Ưu tiên video SD/<=720p hoặc M4A/MP3 để tải nhanh và nằm dưới ngưỡng 100 MB.
  */
 export function extractMediaUrlFromResolverJson(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object') return null;
@@ -550,7 +551,7 @@ async function readMediaChunkWithSignal(
 }
 
 /**
- * Tải luồng video/âm thanh tạm thời trong bộ nhớ với đầy đủ lớp chống SSRF & giới hạn 45 MB.
+ * Tải luồng video/âm thanh tạm thời trong bộ nhớ với đầy đủ lớp chống SSRF & giới hạn 100 MB.
  * Áp dụng timeout cho CẢ giai đoạn kết nối lẫn quá trình đọc stream body.
  */
 export async function safeDownloadMediaBuffer(
@@ -558,7 +559,8 @@ export async function safeDownloadMediaBuffer(
   options?: { maxBytes?: number; timeoutMs?: number }
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   const maxBytes = Math.min(options?.maxBytes || MAX_VIDEO_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES);
-  const timeoutMs = options?.timeoutMs || 30_000;
+  const maxMbLabel = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+  const timeoutMs = options?.timeoutMs || 45_000;
   let currentUrl = (await validateOutboundUrl(rawMediaUrl)).toString();
 
   for (let hop = 0; hop <= 4; hop++) {
@@ -594,7 +596,7 @@ export async function safeDownloadMediaBuffer(
       const lenHeader = Number(res.headers.get('content-length') || 0);
       if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
         await res.body?.cancel().catch(() => {});
-        throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
+        throw new Error(`Video vượt quá giới hạn dung lượng ${maxMbLabel} MB.`);
       }
 
       if (!res.body) {
@@ -616,7 +618,7 @@ export async function safeDownloadMediaBuffer(
             totalBytes += value.byteLength;
             if (totalBytes > maxBytes) {
               await reader.cancel().catch(() => {});
-              throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
+              throw new Error(`Video vượt quá giới hạn dung lượng ${maxMbLabel} MB.`);
             }
             chunks.push(Buffer.from(value));
           }
@@ -626,6 +628,7 @@ export async function safeDownloadMediaBuffer(
       }
 
       const combined = Buffer.concat(chunks, totalBytes);
+      chunks.length = 0;
       const checked = detectAndValidateMediaMime(
         combined,
         res.headers.get('content-type') || undefined
@@ -674,6 +677,7 @@ export async function probeVideoResolverEndpoint(
   options?: {
     fetchImpl?: typeof fetch;
     resolveDns?: (hostname: string) => Promise<string[]>;
+    downloadMode?: 'auto' | 'audio';
   }
 ): Promise<VideoResolverProbeResult> {
   const validatedEndpoint = await validateOutboundUrl(endpointUrl, {
@@ -709,9 +713,14 @@ export async function probeVideoResolverEndpoint(
         }
       }
 
+      const requestedMode = options?.downloadMode === 'audio' ? 'audio' : 'auto';
       const payload =
         mode === 'cobalt'
-          ? { url: targetMediaUrl, downloadMode: 'auto', videoQuality: '480' }
+          ? requestedMode === 'audio'
+            ? { url: targetMediaUrl, downloadMode: 'audio', audioFormat: 'mp3' }
+            : { url: targetMediaUrl, downloadMode: 'auto', videoQuality: '480' }
+          : requestedMode === 'audio'
+          ? { url: targetMediaUrl, downloadMode: 'audio', audioFormat: 'mp3' }
           : { url: targetMediaUrl };
 
       const res = await fetchFn(validatedEndpoint.toString(), {
@@ -813,7 +822,8 @@ export async function probeVideoResolverEndpoint(
 }
 
 async function resolveMediaUrlViaConfiguredEndpoint(
-  canonicalUrl: string
+  canonicalUrl: string,
+  options?: { downloadMode?: 'auto' | 'audio' }
 ): Promise<VideoResolverProbeResult | null> {
   const aiConfig = await getEffectiveAiConfig();
   const endpointUrl = aiConfig.videoResolver.endpointUrl;
@@ -823,7 +833,8 @@ async function resolveMediaUrlViaConfiguredEndpoint(
     const result = await probeVideoResolverEndpoint(
       endpointUrl,
       canonicalUrl,
-      aiConfig.videoResolver.apiKey
+      aiConfig.videoResolver.apiKey,
+      { downloadMode: options?.downloadMode }
     );
     if (!result.mediaUrl) {
       logger.warn('Configured video resolver returned no media URL', {
@@ -899,12 +910,13 @@ export async function learnRecipeFromSocialVideo(params: {
   let geminiSuggestedRole: AiRecipeRole | undefined;
   let isCookingVideo = true;
   let extractMethod: ExtendedVideoExtractMethod = 'DESCRIPTION';
+  let resolverAttemptError = '';
 
   if (hasGeminiKey) {
-    // Tầng A: Cổng giải mã video do Admin cấu hình (nếu có)
+    // Tầng A1: Cổng giải mã video do Admin cấu hình (luồng MP4 <= 100 MB)
     if (resolverMediaUrl) {
       try {
-        const downloaded = await safeDownloadMediaBuffer(resolverMediaUrl);
+        const downloaded = await safeDownloadMediaBuffer(resolverMediaUrl, { timeoutMs: 45_000 });
         const analysis = await analyzeMediaBufferWithGemini({
           buffer: downloaded.buffer,
           mimeType: downloaded.mimeType,
@@ -916,9 +928,51 @@ export async function learnRecipeFromSocialVideo(params: {
         isCookingVideo = analysis.isCookingVideo;
         extractMethod = 'GEMINI_RESOLVER_VIDEO';
       } catch (err) {
+        resolverAttemptError = err instanceof Error ? err.message : 'Download failed';
         logger.warn('Failed to analyze resolved social video stream', {
           platform: parsed.platform,
-          error: err instanceof Error ? err.message : 'Download failed',
+          error: resolverAttemptError,
+        });
+      }
+    }
+
+    // Tầng A2: Tự động fallback sang luồng Audio MP3 của Cobalt khi MP4 gốc vượt 100 MB, tải lỗi hoặc vượt ngưỡng xử lý
+    const resolverAuthFailed = Boolean(
+      resolverProbe?.errorCode?.startsWith('error.api.auth')
+    );
+    if (
+      !geminiAnalysisText &&
+      aiConfig.videoResolver.endpointUrl &&
+      !resolverAuthFailed &&
+      (resolverProbe?.protocol === 'cobalt' || !resolverProbe)
+    ) {
+      try {
+        const audioProbe = await resolveMediaUrlViaConfiguredEndpoint(parsed.canonicalUrl, {
+          downloadMode: 'audio',
+        });
+        if (audioProbe?.mediaUrl) {
+          const downloadedAudio = await safeDownloadMediaBuffer(audioProbe.mediaUrl, {
+            timeoutMs: 75_000,
+          });
+          const analysis = await analyzeMediaBufferWithGemini({
+            buffer: downloadedAudio.buffer,
+            mimeType: downloadedAudio.mimeType,
+            titleHint: `${titleHint} ${meta.description.slice(0, 220)}`.trim(),
+            platformHint: parsed.platform,
+          });
+          geminiAnalysisText = analysis.text;
+          geminiSuggestedRole = analysis.suggestedRole;
+          isCookingVideo = analysis.isCookingVideo;
+          extractMethod = 'GEMINI_RESOLVER_AUDIO';
+        } else if (audioProbe?.errorMessage && !resolverAttemptError) {
+          resolverAttemptError = audioProbe.errorMessage;
+        }
+      } catch (err) {
+        const audioErr = err instanceof Error ? err.message : 'Audio fallback failed';
+        if (!resolverAttemptError) resolverAttemptError = audioErr;
+        logger.warn('Failed to analyze resolved social audio fallback stream', {
+          platform: parsed.platform,
+          error: audioErr,
         });
       }
     }
@@ -926,7 +980,7 @@ export async function learnRecipeFromSocialVideo(params: {
     // Tầng B: Luồng MP4 công khai trực tiếp trong HTML (nếu Facebook/TikTok không chặn server IP)
     if (!geminiAnalysisText && meta.directMediaUrl) {
       try {
-        const downloaded = await safeDownloadMediaBuffer(meta.directMediaUrl);
+        const downloaded = await safeDownloadMediaBuffer(meta.directMediaUrl, { timeoutMs: 45_000 });
         const analysis = await analyzeMediaBufferWithGemini({
           buffer: downloaded.buffer,
           mimeType: downloaded.mimeType,
@@ -967,9 +1021,10 @@ function hasSubstantialRecipeDescription(description: string): boolean {
 
   // Nếu chưa xem được luồng video trực tiếp VÀ caption không chứa công thức định lượng thật -> báo user dùng nút Tải file MP4 dự phòng
   if (!geminiAnalysisText && !hasSubstantialRecipeDescription(meta.description)) {
+    const resolverReason = (resolverProbe?.errorMessage || resolverAttemptError).slice(0, 220);
     const resolverHint =
-      aiConfig.videoResolver.endpointUrl && resolverProbe?.errorMessage
-        ? ` Cổng giải mã báo: ${resolverProbe.errorMessage}.`
+      aiConfig.videoResolver.endpointUrl && resolverReason
+        ? ` Cổng giải mã báo: ${resolverReason}.`
         : '';
     const reasonHint = !hasGeminiKey
       ? 'Chưa cấu hình Google Gemini API Key tại /editor/ai-settings và bài đăng Facebook chỉ có mô tả ngắn.'

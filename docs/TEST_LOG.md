@@ -918,3 +918,11 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 | 6 | **Kiểm tra TypeScript toàn repo (`node ./node_modules/typescript/bin/tsc --noEmit`)**: Không có lỗi kiểu | PASS (exit `0`) |
 | 7 | **ESLint toàn repo (`npm run lint`)**: `0 errors` (215 warnings cũ) | PASS (`0 errors`) |
 | 8 | **Build Production (`node ./node_modules/next/dist/bin/next build`)**: Thành công trên `Next.js 16.4.6`, sinh đủ **91/91 trang tĩnh**, gồm route mới `/api/ai/video-learn` | PASS (exit `0`) |
+
+### Nâng ngưỡng Video 100 MB & Dự phòng Audio MP3 Cobalt — 02/12/2026
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| 1 | **Kiểm thử Video Đa Nền Tảng, Ngưỡng 100 MB & Cobalt MP3 Fallback (`test_video_learning.ts`)**: Xác nhận `MAX_VIDEO_UPLOAD_BYTES === 100 * 1024 * 1024` (100 MB), chế độ `{ downloadMode: 'audio', audioFormat: 'mp3' }` gửi đúng `Api-Key` cho Cobalt & tự động fallback khi MP4 gốc vượt trần hoặc lỗi tải/xử lý | PASS (`38/38`) |
+| 2 | **Kiểm thử Hồi Quy Độc Lập**: `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`) | PASS (`100%`) |
+| 3 | **Kiểm định UI & Build**: `alert()` scan (`0`), `tsc --noEmit` (exit `0`), `npm run lint` (`0 errors`, 215 warnings cũ), `next build` (**91/91** trang tĩnh) | PASS (exit `0`) |

@@ -158,7 +158,7 @@ interface YoutubeGeneratedMeta {
   saveTarget?: 'YOUTUBE_EXTRACT' | 'VIDEO_LEARN';
 }
 
-const MAX_UPLOAD_BYTES = 45 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function detectVideoPlatformClient(rawUrl: string): 'YOUTUBE' | 'FACEBOOK' | 'TIKTOK' | 'UNKNOWN' {
   const trimmed = (rawUrl || '').trim();
@@ -184,7 +184,9 @@ function formatVideoMethodVi(method: string): string {
     case 'GEMINI_SOCIAL_VIDEO':
       return 'Facebook/TikTok + Gemini Video';
     case 'GEMINI_RESOLVER_VIDEO':
-      return 'Cổng Video + Gemini 2.5 Flash';
+      return 'Cổng Video + Gemini AI';
+    case 'GEMINI_RESOLVER_AUDIO':
+      return 'Cổng Audio MP3 + Gemini AI';
     case 'GEMINI_UPLOAD_VIDEO':
       return 'Gemini Học File Video/Audio';
     default:
@@ -369,7 +371,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setErrorMsg('Dung lượng tệp vượt quá 45 MB. Vui lòng nén hoặc cắt ngắn video trước khi tải lên.');
+      setErrorMsg('Dung lượng tệp vượt quá 100 MB. Vui lòng nén hoặc cắt ngắn video trước khi tải lên.');
       setYtUploadFile(null);
       return;
     }
@@ -442,7 +444,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
               method: 'POST',
               body: fd,
             },
-            75_000
+            180_000
           );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
@@ -460,7 +462,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
           });
         } catch (err: unknown) {
           if (err instanceof Error && err.name === 'AbortError') {
-            setErrorMsg('Video mất quá nhiều thời gian để xử lý (> 75 giây). Bạn hãy thử cắt ngắn bớt clip hoặc nén nhẹ hơn nhé.');
+            setErrorMsg('Video mất quá nhiều thời gian để xử lý (> 180 giây). Bạn hãy thử cắt ngắn bớt clip hoặc nén nhẹ hơn nhé.');
           } else {
             setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi gửi video lên Gemini AI.');
           }
@@ -494,7 +496,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                 styleNotes: styleNotes.trim(),
               }),
             },
-            95_000
+            180_000
           );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
@@ -1085,7 +1087,7 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
                         htmlFor="ytMediaUploadInput"
                         className="block text-xs font-bold text-stone-800 uppercase tracking-wider"
                       >
-                        Chọn file Video (.mp4, .mov, .webm) hoặc Âm thanh (.mp3, .m4a, .wav) ≤ 45 MB
+                        Chọn file Video (.mp4, .mov, .webm) hoặc Âm thanh (.mp3, .m4a, .wav) ≤ 100 MB
                       </label>
                       <input
                         id="ytMediaUploadInput"

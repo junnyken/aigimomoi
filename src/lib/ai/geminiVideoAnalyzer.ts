@@ -16,7 +16,7 @@ import {
 } from './recipeDraftGenerator';
 import { logger } from '../logger';
 
-export const MAX_VIDEO_UPLOAD_BYTES = 45 * 1024 * 1024; // 45 MB tối đa
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB tối đa
 export const INLINE_MEDIA_MAX_BYTES = 12 * 1024 * 1024; // <= 12 MB gửi inline base64 nhanh gọn
 
 export interface ValidatedMediaInfo {
@@ -43,7 +43,7 @@ export function detectAndValidateMediaMime(
     throw new Error('Tệp video/âm thanh bị rỗng.');
   }
   if (buffer.byteLength > MAX_VIDEO_UPLOAD_BYTES) {
-    throw new Error('Dung lượng tệp vượt quá giới hạn 45 MB cho phép.');
+    throw new Error('Dung lượng tệp vượt quá giới hạn 100 MB cho phép.');
   }
 
   const headAscii = buffer.subarray(0, Math.min(32, buffer.byteLength)).toString('ascii').trim().toLowerCase();
@@ -178,7 +178,7 @@ async function uploadBufferToGeminiFileApi(params: {
         isVertexExpressKey(apiKey)
       ) {
         throw new Error(
-          'Khóa Vertex AI Express (AQ....) chỉ hỗ trợ gửi trực tiếp video/âm thanh ≤ 12 MB (không dùng File API 12–45 MB của Google AI Studio). Hãy nén tệp dưới 12 MB hoặc dùng khóa Google AI Studio (AIzaSy...) cho tệp 12–45 MB.'
+          'Khóa Vertex AI Express (AQ....) chỉ hỗ trợ gửi trực tiếp video/âm thanh ≤ 12 MB (không dùng File API 12–100 MB của Google AI Studio). Hãy nén tệp dưới 12 MB hoặc dùng khóa Google AI Studio (AIzaSy...) cho tệp 12–100 MB.'
         );
       }
       throw new Error(
@@ -195,7 +195,7 @@ async function uploadBufferToGeminiFileApi(params: {
   }
 
   const uploadController = new AbortController();
-  const uploadTimer = setTimeout(() => uploadController.abort(), 60_000);
+  const uploadTimer = setTimeout(() => uploadController.abort(), 90_000);
 
   let fileName = '';
   let fileUri = '';
@@ -209,7 +209,11 @@ async function uploadBufferToGeminiFileApi(params: {
         'X-Goog-Upload-Offset': '0',
         'X-Goog-Upload-Command': 'upload, finalize',
       },
-      body: new Uint8Array(params.buffer),
+      body: new Uint8Array(
+        params.buffer.buffer as ArrayBuffer,
+        params.buffer.byteOffset,
+        params.buffer.byteLength
+      ),
       redirect: 'error',
       signal: uploadController.signal,
     });
@@ -235,9 +239,9 @@ async function uploadBufferToGeminiFileApi(params: {
     clearTimeout(uploadTimer);
   }
 
-  // Chờ Gemini xử lý video sang trạng thái ACTIVE (tối đa 30s)
+  // Chờ Gemini xử lý video sang trạng thái ACTIVE (tối đa 50s)
   if (fileState !== 'ACTIVE') {
-    for (let attempt = 0; attempt < 15; attempt++) {
+    for (let attempt = 0; attempt < 25; attempt++) {
       await new Promise((r) => setTimeout(r, 2000));
       const statusController = new AbortController();
       const statusTimer = setTimeout(() => statusController.abort(), 8000);
@@ -292,7 +296,7 @@ async function deleteGeminiUploadedFile(fileName: string, apiKey: string): Promi
 }
 
 /**
- * Gửi tệp Video hoặc Âm thanh (<= 45 MB) vào Gemini 2.5 Flash để xem hình, đọc chữ chìm & nghe tiếng Việt.
+ * Gửi tệp Video hoặc Âm thanh (<= 100 MB) vào Gemini AI để xem hình, đọc chữ chìm & nghe tiếng Việt.
  */
 export async function analyzeMediaBufferWithGemini(params: {
   buffer: Buffer;
@@ -351,7 +355,7 @@ export async function analyzeMediaBufferWithGemini(params: {
 
       for (const target of targets) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 40_000);
+        const timer = setTimeout(() => controller.abort(), 75_000);
         const tag = targets.length > 1 ? `${model} @ ${target.backend}` : model;
 
         try {
@@ -430,7 +434,7 @@ export async function analyzeMediaBufferWithGemini(params: {
           const isTimeout = err instanceof Error && err.name === 'AbortError';
           const msg = sanitizeGeminiErrorText(
             isTimeout
-              ? `Gemini (${tag}) phân tích video vượt quá 40 giây`
+              ? `Gemini (${tag}) phân tích video vượt quá 75 giây`
               : err instanceof Error
               ? err.message
               : 'Gemini request failed'

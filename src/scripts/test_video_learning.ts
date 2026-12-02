@@ -17,7 +17,10 @@ import {
   parseSocialVideoInput,
   probeVideoResolverEndpoint,
 } from '../lib/ai/socialVideoExtractor';
-import { detectAndValidateMediaMime } from '../lib/ai/geminiVideoAnalyzer';
+import {
+  detectAndValidateMediaMime,
+  MAX_VIDEO_UPLOAD_BYTES,
+} from '../lib/ai/geminiVideoAnalyzer';
 import {
   normalizeAiRecipeRole,
   resolveSmartDishIllustration,
@@ -131,7 +134,7 @@ async function runTests() {
   });
   assert(
     resolverUrl === 'https://cdn.example.com/480p.mp4',
-    'Resolver ưu tiên luồng MP4 SD (480p) để tải nhanh dưới ngưỡng 45 MB'
+    'Resolver ưu tiên luồng MP4 SD (480p) để tải nhanh dưới ngưỡng 100 MB'
   );
 
   // 4. Magic-byte media validation
@@ -185,7 +188,7 @@ async function runTests() {
       videoLearnSrc.includes('getSessionUser') &&
       videoLearnSrc.includes('checkRateLimitShared') &&
       videoLearnSrc.includes('MAX_VIDEO_UPLOAD_BYTES'),
-    'src/app/api/ai/video-learn/route.ts có đủ CSRF, Auth, Rate Limit và giới hạn 45 MB'
+    'src/app/api/ai/video-learn/route.ts có đủ CSRF, Auth, Rate Limit và giới hạn 100 MB'
   );
   assert(
     !videoLearnSrc.includes('String(error)') && !videoLearnSrc.includes("status: 'PUBLISHED'"),
@@ -478,6 +481,44 @@ async function runTests() {
     }
   }
   assert(resolverSsrfBlocked, 'probeVideoResolverEndpoint chặn URL nội bộ (127.0.0.1) bằng UnsafeOutboundUrlError');
+
+  assert(
+    MAX_VIDEO_UPLOAD_BYTES === 100 * 1024 * 1024,
+    'Giới hạn dung lượng video tối đa được nâng lên 100 MB (104857600 bytes)'
+  );
+
+  let audioBodyParsed: Record<string, unknown> = {};
+  let audioAuthHeader = '';
+  const cobaltAudioProbe = await probeVideoResolverEndpoint(
+    'https://angimom-cobalt.vibe.tinhgon.xyz/',
+    'https://www.facebook.com/reel/1568448651757616',
+    'secret-cobalt-key',
+    {
+      downloadMode: 'audio',
+      resolveDns: async () => ['104.21.10.20'],
+      fetchImpl: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        audioAuthHeader = headers.get('Authorization') || '';
+        audioBodyParsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            status: 'tunnel',
+            url: 'https://angimom-cobalt.vibe.tinhgon.xyz/tunnel?id=audio1',
+            filename: 'audio.mp3',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+    }
+  );
+  assert(
+    cobaltAudioProbe.protocol === 'cobalt' &&
+      cobaltAudioProbe.mediaUrl === 'https://angimom-cobalt.vibe.tinhgon.xyz/tunnel?id=audio1' &&
+      audioAuthHeader === 'Api-Key secret-cobalt-key' &&
+      audioBodyParsed.downloadMode === 'audio' &&
+      audioBodyParsed.audioFormat === 'mp3',
+    'probeVideoResolverEndpoint chế độ audio fallback gửi downloadMode: audio & audioFormat: mp3 cho Cobalt'
+  );
 
   console.log(`\n=== KẾT QUẢ: ${passed}/${passed + failed} PASS (${failed} FAIL) ===`);
   if (failed > 0) {

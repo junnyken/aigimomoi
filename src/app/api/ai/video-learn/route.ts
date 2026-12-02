@@ -1,7 +1,7 @@
 // API học công thức từ Video Facebook Watch/Reel, TikTok hoặc Tải lên file Video/Âm thanh trực tiếp
 // Invariants Gate P4 & D23:
 // - Bắt buộc CSRF (isCrossSiteRequest) + phiên đăng nhập + Rate Limiting.
-// - Tệp tải lên kiểm tra dung lượng (<= 45 MB) & magic bytes thật, chỉ xử lý trong bộ nhớ không lưu rác xuống ổ đĩa.
+// - Tệp tải lên kiểm tra dung lượng (<= 100 MB) & magic bytes thật, chỉ xử lý trong bộ nhớ không lưu rác xuống ổ đĩa.
 // - Lưu xuống CSDL chỉ mở cho EDITOR / ADMIN và luôn ở trạng thái DRAFT + AI_ASSISTED.
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -24,6 +24,8 @@ import {
 } from '@/lib/ai/socialVideoExtractor';
 import { recordYoutubeImport } from '@/lib/ai/youtubeChannelsServer';
 import { logger } from '@/lib/logger';
+
+export const maxDuration = 180;
 
 function parseRequestedRole(raw: unknown): AiRecipeRole | 'AUTO' {
   if (raw === 'AUTO') return 'AUTO';
@@ -150,7 +152,7 @@ export async function POST(req: NextRequest) {
       }
       if (file.size > MAX_VIDEO_UPLOAD_BYTES) {
         return NextResponse.json(
-          { error: 'Dung lượng video vượt quá giới hạn tối đa 45 MB.' },
+          { error: 'Dung lượng video vượt quá giới hạn tối đa 100 MB.' },
           { status: 413 }
         );
       }

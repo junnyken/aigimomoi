@@ -8,10 +8,10 @@
 
 ## 1. Tóm tắt nhanh
 
-- **Sản phẩm:** nền tảng Bếp Việt & Dinh dưỡng Gia đình chuẩn Viện Dinh Dưỡng Quốc Gia: AI quét ảnh bữa ăn / tủ lạnh / nhãn bao bì kèm giọng nói tiếng Việt → Tính Kcal & TDEE chuẩn Châu Á → Ghép mâm cơm 4 ô & Chia khẩu phần 2–5 thành viên → Giỏ đi chợ đồng bộ PostgreSQL 24h & Trừ đồ Tủ lạnh tự động → Cooking Mode rảnh tay → Visual Food Diary & Điểm Đĩa Harvard + **Học công thức đa nền tảng từ Video YouTube, Facebook Watch/Reel, TikTok & Upload file MP4/Audio (Gemini 2.5 Flash)**.
+- **Sản phẩm:** nền tảng Bếp Việt & Dinh dưỡng Gia đình chuẩn Viện Dinh Dưỡng Quốc Gia: AI quét ảnh bữa ăn / tủ lạnh / nhãn bao bì kèm giọng nói tiếng Việt → Tính Kcal & TDEE chuẩn Châu Á → Ghép mâm cơm 4 ô & Chia khẩu phần 2–5 thành viên → Giỏ đi chợ đồng bộ PostgreSQL 24h & Trừ đồ Tủ lạnh tự động → Cooking Mode rảnh tay → Visual Food Diary & Điểm Đĩa Harvard + **Học công thức đa nền tảng từ Video YouTube, Facebook Watch/Reel, TikTok & Upload file MP4/Audio ≤ 100 MB (kèm tự động dự phòng Audio MP3 Cobalt cho video nặng vượt trần)**.
 - **Tiến độ hoàn thành:** Đã đóng toàn bộ **P0 → P7 (`AG-00` → `AG-41`)**, **Phase R (`R0` → `R8`)** và **Phase U (`U0` → `U7`: Competitor Upgrade & Multi-Platform Video Culinary Learning Engine)** **[đã kiểm]**. Còn lại `P8` (thanh toán/thu phí trực tuyến `R9–R10`) chủ động chờ dữ liệu vận hành & pháp nhân.
 - **Nội dung & Từ điển:** ~60+ món chính/món nước/chay/giảm cân/gym + 5 công thức nước chấm gia truyền + ~185–195 nguyên liệu FCT + **167 món hàng quán/ăn sáng/trà sữa Việt Nam** (`vietnameseEatingOutCatalog.ts`) **[đã kiểm]**. Công thức seed giữ `isCookTested: false` minh bạch theo D23.
-- **Code & Kiểm thử:** `tsc --noEmit` exit `0`, `npm run lint` `0 errors`, `test_video_learning.ts` (`36/36 PASS`), `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`), và `next build` thành công trên **Next.js `16.4.6`** tạo **91/91 trang tĩnh** **[đã kiểm]**. Nhánh `main` đã đẩy đầy đủ lên `origin/main` (`junnyken/aigimomoi.git`).
+- **Code & Kiểm thử:** `tsc --noEmit` exit `0`, `npm run lint` `0 errors`, `test_video_learning.ts` (`38/38 PASS`), `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`), và `next build` thành công trên **Next.js `16.4.6`** tạo **91/91 trang tĩnh** **[đã kiểm]**. Nhánh `main` đã đẩy đầy đủ lên `origin/main` (`junnyken/aigimomoi.git`).
 
 ---
 
