@@ -22,7 +22,7 @@ import {
   resolveSmartDishIllustration,
   VALID_AI_RECIPE_ROLES,
 } from '../lib/ai/recipeDraftGenerator';
-import { UnsafeOutboundUrlError } from '../lib/security/safeUrl';
+import { safeFetchText, UnsafeOutboundUrlError } from '../lib/security/safeUrl';
 
 let passed = 0;
 let failed = 0;
@@ -188,6 +188,34 @@ async function runTests() {
   assert(
     aiSettingsSrc.includes('validateOutboundUrl') && aiSettingsSrc.includes('UnsafeOutboundUrlError'),
     'src/app/api/editor/ai-settings/route.ts kiểm tra chống SSRF khi lưu Video Resolver URL'
+  );
+
+  // 7. Regression Test: Stalled chunked body stream MUST abort cleanly inside timeoutMs
+  console.log('\n[7] Kiểm thử chống treo khi máy chủ bên ngoài trả HTTP 200 nhưng ngâm stream body:');
+  const startAt = Date.now();
+  let abortedCleanly = false;
+  try {
+    await safeFetchText('https://example.com/stalled-video-page', {
+      timeoutMs: 150,
+      resolveDns: async () => ['93.184.216.34'],
+      fetchImpl: async () => {
+        const stalledStream = new ReadableStream<Uint8Array>({
+          start() {
+            // Cố tình không đóng stream để mô phỏng kết nối bị treo vô hạn
+          },
+        });
+        return new Response(stalledStream, { status: 200 });
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      abortedCleanly = true;
+    }
+  }
+  const elapsedMs = Date.now() - startAt;
+  assert(
+    abortedCleanly && elapsedMs < 1500,
+    `safeFetchText tự ngắt stream treo đúng hạn (AbortError sau ${elapsedMs}ms)`
   );
 
   console.log(`\n=== KẾT QUẢ: ${passed}/${passed + failed} PASS (${failed} FAIL) ===`);

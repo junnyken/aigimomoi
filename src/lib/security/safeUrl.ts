@@ -270,11 +270,53 @@ const DEFAULT_MAX_BYTES = 1_500_000; // 1.5 MB
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_REDIRECTS = 3;
 
-async function readResponseTextCapped(res: Response, maxBytes: number): Promise<string> {
+function createTimeoutAbortError(): Error {
+  const err = new Error('Kết nối tới máy chủ bên ngoài vượt quá thời gian chờ.');
+  err.name = 'AbortError';
+  return err;
+}
+
+async function readStreamChunkWithSignal(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal?: AbortSignal
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (!signal) {
+    return reader.read();
+  }
+  if (signal.aborted) {
+    await reader.cancel().catch(() => {});
+    throw createTimeoutAbortError();
+  }
+
+  return await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const onAbort = () => {
+      reader.cancel().catch(() => {});
+      reject(createTimeoutAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    reader.read().then(
+      (chunk) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(chunk);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function readResponseTextCapped(
+  res: Response,
+  maxBytes: number,
+  signal?: AbortSignal
+): Promise<string> {
   const contentLengthHeader = res.headers.get('content-length');
   if (contentLengthHeader) {
     const contentLength = Number(contentLengthHeader);
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await res.body?.cancel().catch(() => {});
       throw new UnsafeOutboundUrlError(
         `Phản hồi vượt quá giới hạn dung lượng an toàn (${maxBytes} bytes).`,
         'RESPONSE_TOO_LARGE'
@@ -299,7 +341,7 @@ async function readResponseTextCapped(res: Response, maxBytes: number): Promise<
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readStreamChunkWithSignal(reader, signal);
       if (done) break;
       if (value) {
         totalBytes += value.byteLength;
@@ -330,6 +372,7 @@ async function readResponseTextCapped(res: Response, maxBytes: number): Promise<
  * Tải nội dung văn bản/HTML từ URL bên ngoài với đầy đủ lớp bảo vệ SSRF:
  * - Kiểm tra URL và IP qua DNS trước mỗi hop
  * - Chặn redirect sang IP nội bộ / metadata (`redirect: 'manual'`)
+ * - Áp dụng timeout cho CẢ giai đoạn kết nối lẫn quá trình đọc stream body
  * - Giới hạn số lần redirect và dung lượng phản hồi tối đa
  */
 export async function safeFetchText(
@@ -347,9 +390,8 @@ export async function safeFetchText(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    let res: Response;
     try {
-      res = await fetchFn(currentUrl, {
+      const res = await fetchFn(currentUrl, {
         method: 'GET',
         headers: options?.headers ?? {
           'User-Agent': 'Mozilla/5.0 (compatible; AnGiMomRecipeBot/1.0)',
@@ -358,29 +400,31 @@ export async function safeFetchText(
         redirect: 'manual',
         signal: controller.signal,
       });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        await res.body?.cancel().catch(() => {});
+        if (!location) {
+          throw new UnsafeOutboundUrlError('Phản hồi chuyển hướng thiếu header Location.', 'INVALID_REDIRECT');
+        }
+        if (hop === maxRedirects) {
+          throw new UnsafeOutboundUrlError('URL chuyển hướng quá số lần cho phép.', 'TOO_MANY_REDIRECTS');
+        }
+        const nextUrl = new URL(location, currentUrl).toString();
+        currentUrl = (await validateOutboundUrl(nextUrl, options)).toString();
+        continue;
+      }
+
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: false, status: res.status, text: '', finalUrl: currentUrl };
+      }
+
+      const text = await readResponseTextCapped(res, maxBytes, controller.signal);
+      return { ok: true, status: res.status, text, finalUrl: currentUrl };
     } finally {
       clearTimeout(timer);
     }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      if (!location) {
-        throw new UnsafeOutboundUrlError('Phản hồi chuyển hướng thiếu header Location.', 'INVALID_REDIRECT');
-      }
-      if (hop === maxRedirects) {
-        throw new UnsafeOutboundUrlError('URL chuyển hướng quá số lần cho phép.', 'TOO_MANY_REDIRECTS');
-      }
-      const nextUrl = new URL(location, currentUrl).toString();
-      currentUrl = (await validateOutboundUrl(nextUrl, options)).toString();
-      continue;
-    }
-
-    if (!res.ok) {
-      return { ok: false, status: res.status, text: '', finalUrl: currentUrl };
-    }
-
-    const text = await readResponseTextCapped(res, maxBytes);
-    return { ok: true, status: res.status, text, finalUrl: currentUrl };
   }
 
   throw new UnsafeOutboundUrlError('URL chuyển hướng quá số lần cho phép.', 'TOO_MANY_REDIRECTS');

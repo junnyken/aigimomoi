@@ -246,44 +246,134 @@ function unescapeJsonEmbeddedUrl(raw: string): string {
     .trim();
 }
 
-function getMetaTagContent(html: string, attrVal: string): string {
-  const escaped = attrVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m1 = html.match(
-    new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([\\s\\S]*?)["']`, 'i')
-  );
-  if (m1) return decodeHtmlEntities(m1[1]).trim();
-  const m2 = html.match(
-    new RegExp(`<meta[^>]+content=["']([\\s\\S]*?)["'][^>]+(?:property|name)=["']${escaped}["']`, 'i')
-  );
-  return m2 ? decodeHtmlEntities(m2[1]).trim() : '';
+function collectMetaTagMap(html: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const headEnd = html.indexOf('</head>');
+  const zone = headEnd > 0 ? html.slice(0, Math.min(headEnd + 16, 200_000)) : html.slice(0, 120_000);
+  const lowerZone = zone.toLowerCase();
+
+  let pos = 0;
+  while (pos < zone.length) {
+    const start = lowerZone.indexOf('<meta', pos);
+    if (start === -1) break;
+    const end = zone.indexOf('>', start + 5);
+    if (end === -1 || end - start > 2500) {
+      pos = start + 5;
+      continue;
+    }
+
+    const tag = zone.slice(start, end + 1);
+    const keyMatch = tag.match(/\b(?:property|name)\s*=\s*(?:"([^"]{1,100})"|'([^']{1,100})')/i);
+    const valMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]{0,3000})"|'([^']{0,3000})')/i);
+    const key = (keyMatch?.[1] || keyMatch?.[2] || '').trim().toLowerCase();
+    const rawVal = valMatch?.[1] ?? valMatch?.[2] ?? '';
+
+    if (key && rawVal && !map.has(key)) {
+      map.set(key, decodeHtmlEntities(rawVal).trim());
+    }
+    pos = end + 1;
+  }
+
+  return map;
 }
 
 /**
- * Trích xuất tiêu đề, mô tả, tên trang đăng bài và URL MP4 công khai (nếu có) từ HTML Facebook.
+ * Tìm giá trị chuỗi của một key JSON trong HTML bằng quét con trỏ tuyến tính O(N) — tuyệt đối không dùng regex backtrack.
+ */
+function findEmbeddedJsonStringValues(html: string, fieldName: string, limit = 4): string[] {
+  const results: string[] = [];
+  const needle = `"${fieldName}"`;
+  let pos = 0;
+
+  while (pos < html.length && results.length < limit) {
+    const idx = html.indexOf(needle, pos);
+    if (idx === -1) break;
+
+    let cur = idx + needle.length;
+    while (cur < html.length && (html[cur] === ' ' || html[cur] === '\t' || html[cur] === '\n' || html[cur] === '\r')) {
+      cur++;
+    }
+    if (html[cur] !== ':') {
+      pos = cur + 1;
+      continue;
+    }
+    cur++;
+    while (cur < html.length && (html[cur] === ' ' || html[cur] === '\t' || html[cur] === '\n' || html[cur] === '\r')) {
+      cur++;
+    }
+    if (html[cur] !== '"') {
+      pos = cur + 1;
+      continue;
+    }
+
+    cur++; // skip opening quote
+    const startVal = cur;
+    const maxEnd = Math.min(html.length, cur + 2000);
+    let escaped = false;
+    let foundEnd = -1;
+
+    while (cur < maxEnd) {
+      const ch = html[cur];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        foundEnd = cur;
+        break;
+      }
+      cur++;
+    }
+
+    if (foundEnd > startVal) {
+      results.push(html.slice(startVal, foundEnd));
+    }
+    pos = (foundEnd > 0 ? foundEnd : cur) + 1;
+  }
+
+  return results;
+}
+
+/**
+ * Trích xuất tiêu đề, mô tả, tên trang đăng bài và URL MP4 công khai (nếu có) từ HTML Facebook trong thời gian tuyến tính O(N).
  */
 export function extractFacebookHtmlMetadata(html: string): FacebookHtmlMetadata {
   if (!html) {
     return { title: '', description: '', creatorName: '', directMediaUrl: null };
   }
 
-  const ogTitle = getMetaTagContent(html, 'og:title') || getMetaTagContent(html, 'twitter:title');
+  const metaMap = collectMetaTagMap(html);
+  const ogTitle = metaMap.get('og:title') || metaMap.get('twitter:title') || '';
   const ogDesc =
-    getMetaTagContent(html, 'og:description') ||
-    getMetaTagContent(html, 'description') ||
-    getMetaTagContent(html, 'twitter:description');
+    metaMap.get('og:description') ||
+    metaMap.get('description') ||
+    metaMap.get('twitter:description') ||
+    '';
 
   let creatorName = '';
-  const ownerJsonMatch =
-    html.match(/"owning_profile"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]{2,120})"/) ||
-    html.match(/"ownerName"\s*:\s*"([^"]{2,120})"/) ||
-    html.match(/"author"\s*:\s*\{\s*"[^"]*"\s*:\s*"Person"\s*,\s*"name"\s*:\s*"([^"]{2,120})"/);
-  if (ownerJsonMatch) {
-    try {
-      creatorName = JSON.parse(`"${ownerJsonMatch[1]}"`);
-    } catch {
-      creatorName = ownerJsonMatch[1];
+  const ownerIdx = html.indexOf('"owning_profile"');
+  if (ownerIdx !== -1) {
+    const ownerSlice = html.slice(ownerIdx, Math.min(html.length, ownerIdx + 450));
+    const names = findEmbeddedJsonStringValues(ownerSlice, 'name', 1);
+    if (names[0]) {
+      try {
+        creatorName = JSON.parse(`"${names[0]}"`);
+      } catch {
+        creatorName = names[0];
+      }
     }
-  } else if (ogTitle.includes('|')) {
+  }
+  if (!creatorName) {
+    const ownerNames = findEmbeddedJsonStringValues(html, 'ownerName', 1);
+    if (ownerNames[0]) {
+      try {
+        creatorName = JSON.parse(`"${ownerNames[0]}"`);
+      } catch {
+        creatorName = ownerNames[0];
+      }
+    }
+  }
+  if (!creatorName && ogTitle.includes('|')) {
     const parts = ogTitle.split('|').map((s) => s.trim()).filter(Boolean);
     if (parts.length >= 2) {
       creatorName = parts[parts.length - 1];
@@ -291,24 +381,25 @@ export function extractFacebookHtmlMetadata(html: string): FacebookHtmlMetadata 
   }
 
   const mediaCandidates: string[] = [];
-  const jsonFieldPatterns = [
-    /"browser_native_sd_url"\s*:\s*"(https:[^"]+)"/gi,
-    /"playable_url"\s*:\s*"(https:[^"]+)"/gi,
-    /"sd_src"\s*:\s*"(https:[^"]+)"/gi,
-    /"browser_native_hd_url"\s*:\s*"(https:[^"]+)"/gi,
-    /"playable_url_quality_hd"\s*:\s*"(https:[^"]+)"/gi,
-  ];
-  for (const pat of jsonFieldPatterns) {
-    const matches = html.matchAll(pat);
-    for (const m of matches) {
-      if (m[1]) mediaCandidates.push(unescapeJsonEmbeddedUrl(m[1]));
+  for (const field of [
+    'browser_native_sd_url',
+    'playable_url',
+    'sd_src',
+    'browser_native_hd_url',
+    'playable_url_quality_hd',
+  ]) {
+    for (const raw of findEmbeddedJsonStringValues(html, field, 3)) {
+      if (raw.startsWith('http')) {
+        mediaCandidates.push(unescapeJsonEmbeddedUrl(raw));
+      }
     }
   }
 
   const ogVideo =
-    getMetaTagContent(html, 'og:video:secure_url') ||
-    getMetaTagContent(html, 'og:video:url') ||
-    getMetaTagContent(html, 'og:video');
+    metaMap.get('og:video:secure_url') ||
+    metaMap.get('og:video:url') ||
+    metaMap.get('og:video') ||
+    '';
   if (ogVideo) mediaCandidates.push(unescapeJsonEmbeddedUrl(ogVideo));
 
   let directMediaUrl: string | null = null;
@@ -419,24 +510,57 @@ export function extractMediaUrlFromResolverJson(payload: unknown): string | null
   return null;
 }
 
+function createMediaAbortError(): Error {
+  const err = new Error('Tải luồng video nguồn vượt quá thời gian chờ.');
+  err.name = 'AbortError';
+  return err;
+}
+
+async function readMediaChunkWithSignal(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (signal.aborted) {
+    await reader.cancel().catch(() => {});
+    throw createMediaAbortError();
+  }
+  return await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const onAbort = () => {
+      reader.cancel().catch(() => {});
+      reject(createMediaAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    reader.read().then(
+      (chunk) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(chunk);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
  * Tải luồng video/âm thanh tạm thời trong bộ nhớ với đầy đủ lớp chống SSRF & giới hạn 45 MB.
+ * Áp dụng timeout cho CẢ giai đoạn kết nối lẫn quá trình đọc stream body.
  */
 export async function safeDownloadMediaBuffer(
   rawMediaUrl: string,
   options?: { maxBytes?: number; timeoutMs?: number }
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   const maxBytes = Math.min(options?.maxBytes || MAX_VIDEO_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES);
-  const timeoutMs = options?.timeoutMs || 25_000;
+  const timeoutMs = options?.timeoutMs || 20_000;
   let currentUrl = (await validateOutboundUrl(rawMediaUrl)).toString();
 
   for (let hop = 0; hop <= 4; hop++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    let res: Response;
     try {
-      res = await fetch(currentUrl, {
+      const res = await fetch(currentUrl, {
         method: 'GET',
         headers: {
           'User-Agent': SOCIAL_BROWSER_HEADERS['User-Agent'],
@@ -445,62 +569,65 @@ export async function safeDownloadMediaBuffer(
         redirect: 'manual',
         signal: controller.signal,
       });
+
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        await res.body?.cancel().catch(() => {});
+        if (!loc || hop === 4) {
+          throw new UnsafeOutboundUrlError('Chuyển hướng tải video không hợp lệ.', 'INVALID_REDIRECT');
+        }
+        currentUrl = (await validateOutboundUrl(new URL(loc, currentUrl).toString())).toString();
+        continue;
+      }
+
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`Không thể tải luồng video nguồn [HTTP ${res.status}].`);
+      }
+
+      const lenHeader = Number(res.headers.get('content-length') || 0);
+      if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
+      }
+
+      if (!res.body) {
+        const arr = await res.arrayBuffer();
+        const buf = Buffer.from(arr);
+        const checked = detectAndValidateMediaMime(buf, res.headers.get('content-type') || undefined);
+        return { buffer: buf, mimeType: checked.mimeType };
+      }
+
+      const reader = res.body.getReader();
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+
+      try {
+        while (true) {
+          const { done, value } = await readMediaChunkWithSignal(reader, controller.signal);
+          if (done) break;
+          if (value) {
+            totalBytes += value.byteLength;
+            if (totalBytes > maxBytes) {
+              await reader.cancel().catch(() => {});
+              throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
+            }
+            chunks.push(Buffer.from(value));
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      const combined = Buffer.concat(chunks, totalBytes);
+      const checked = detectAndValidateMediaMime(
+        combined,
+        res.headers.get('content-type') || undefined
+      );
+      return { buffer: combined, mimeType: checked.mimeType };
     } finally {
       clearTimeout(timer);
     }
-
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
-      if (!loc || hop === 4) {
-        throw new UnsafeOutboundUrlError('Chuyển hướng tải video không hợp lệ.', 'INVALID_REDIRECT');
-      }
-      currentUrl = (await validateOutboundUrl(new URL(loc, currentUrl).toString())).toString();
-      continue;
-    }
-
-    if (!res.ok) {
-      throw new Error(`Không thể tải luồng video nguồn [HTTP ${res.status}].`);
-    }
-
-    const lenHeader = Number(res.headers.get('content-length') || 0);
-    if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
-      throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
-    }
-
-    if (!res.body) {
-      const arr = await res.arrayBuffer();
-      const buf = Buffer.from(arr);
-      const checked = detectAndValidateMediaMime(buf, res.headers.get('content-type') || undefined);
-      return { buffer: buf, mimeType: checked.mimeType };
-    }
-
-    const reader = res.body.getReader();
-    const chunks: Buffer[] = [];
-    let totalBytes = 0;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          totalBytes += value.byteLength;
-          if (totalBytes > maxBytes) {
-            await reader.cancel().catch(() => {});
-            throw new Error('Video vượt quá giới hạn dung lượng 45 MB.');
-          }
-          chunks.push(Buffer.from(value));
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    const combined = Buffer.concat(chunks, totalBytes);
-    const checked = detectAndValidateMediaMime(
-      combined,
-      res.headers.get('content-type') || undefined
-    );
-    return { buffer: combined, mimeType: checked.mimeType };
   }
 
   throw new UnsafeOutboundUrlError('Chuyển hướng tải video vượt quá giới hạn.', 'TOO_MANY_REDIRECTS');
@@ -589,11 +716,18 @@ export async function learnRecipeFromSocialVideo(params: {
   await assertAllowedSocialVideoUrl(params.videoUrl);
   const parsed = parseSocialVideoInput(params.videoUrl);
 
-  const pageRes = await safeFetchText(parsed.canonicalUrl, {
-    timeoutMs: 12_000,
-    maxBytes: 3_500_000,
-    headers: SOCIAL_BROWSER_HEADERS,
-  }).catch(() => null);
+  const aiConfig = await getEffectiveAiConfig();
+  const hasGeminiKey = Boolean(aiConfig.gemini.apiKey);
+
+  // Chạy song song: tải HTML công khai (timeout nhanh 8s) & hỏi cổng Resolver tùy chọn (nếu có)
+  const [pageRes, resolverMediaUrl] = await Promise.all([
+    safeFetchText(parsed.canonicalUrl, {
+      timeoutMs: 8_000,
+      maxBytes: 2_500_000,
+      headers: SOCIAL_BROWSER_HEADERS,
+    }).catch(() => null),
+    hasGeminiKey ? resolveMediaUrlViaConfiguredEndpoint(parsed.canonicalUrl) : Promise.resolve(null),
+  ]);
 
   const meta = extractFacebookHtmlMetadata(pageRes?.ok ? pageRes.text : '');
   const creatorName =
@@ -605,12 +739,8 @@ export async function learnRecipeFromSocialVideo(params: {
   let isCookingVideo = true;
   let extractMethod: ExtendedVideoExtractMethod = 'DESCRIPTION';
 
-  const aiConfig = await getEffectiveAiConfig();
-  const hasGeminiKey = Boolean(aiConfig.gemini.apiKey);
-
   if (hasGeminiKey) {
     // Tầng A: Cổng giải mã video do Admin cấu hình (nếu có)
-    const resolverMediaUrl = await resolveMediaUrlViaConfiguredEndpoint(parsed.canonicalUrl);
     if (resolverMediaUrl) {
       try {
         const downloaded = await safeDownloadMediaBuffer(resolverMediaUrl);

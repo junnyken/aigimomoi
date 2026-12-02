@@ -331,7 +331,7 @@ export async function analyzeMediaBufferWithGemini(params: {
       if (!/^[a-zA-Z0-9._-]+$/.test(model)) continue;
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 60_000);
+      const timer = setTimeout(() => controller.abort(), 40_000);
 
       try {
         const res = await fetch(endpoint, {
@@ -390,10 +390,17 @@ export async function analyzeMediaBufferWithGemini(params: {
           };
         }
       } catch (err) {
-        const msg = sanitizeErrorText(err instanceof Error ? err.message : 'Gemini request failed');
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        const msg = sanitizeErrorText(
+          isTimeout
+            ? 'Gemini phân tích video vượt quá 40 giây'
+            : err instanceof Error
+            ? err.message
+            : 'Gemini request failed'
+        );
         lastError = new Error(msg);
         logger.warn('Gemini multimodal media analysis failed', { model, error: msg });
-        if (msg.includes('API_KEY_INVALID') || msg.includes('[403]')) {
+        if (isTimeout || msg.includes('API_KEY_INVALID') || msg.includes('[403]')) {
           break;
         }
       } finally {

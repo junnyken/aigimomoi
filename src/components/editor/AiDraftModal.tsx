@@ -192,6 +192,20 @@ function formatVideoMethodVi(method: string): string {
   }
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 75_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: AiDraftModalProps) {
   const router = useRouter();
 
@@ -422,10 +436,14 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
           fd.append('region', region);
           fd.append('styleNotes', styleNotes.trim());
 
-          const res = await fetch('/api/ai/video-learn', {
-            method: 'POST',
-            body: fd,
-          });
+          const res = await fetchWithTimeout(
+            '/api/ai/video-learn',
+            {
+              method: 'POST',
+              body: fd,
+            },
+            75_000
+          );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             throw new Error(data.error || 'Không thể phân tích video tải lên lúc này.');
@@ -441,7 +459,11 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
             saveTarget: 'VIDEO_LEARN',
           });
         } catch (err: unknown) {
-          setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi gửi video lên Gemini 2.5 Flash.');
+          if (err instanceof Error && err.name === 'AbortError') {
+            setErrorMsg('Video mất quá nhiều thời gian để xử lý (> 75 giây). Bạn hãy thử cắt ngắn bớt clip hoặc nén nhẹ hơn nhé.');
+          } else {
+            setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi gửi video lên Gemini 2.5 Flash.');
+          }
         } finally {
           setLoading(false);
         }
@@ -459,17 +481,21 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
       if (detectedPlatform === 'FACEBOOK' || detectedPlatform === 'TIKTOK') {
         setLoading(true);
         try {
-          const res = await fetch('/api/ai/video-learn', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'LEARN_SOCIAL_URL',
-              videoUrl: ytVideoUrl.trim(),
-              role,
-              region,
-              styleNotes: styleNotes.trim(),
-            }),
-          });
+          const res = await fetchWithTimeout(
+            '/api/ai/video-learn',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'LEARN_SOCIAL_URL',
+                videoUrl: ytVideoUrl.trim(),
+                role,
+                region,
+                styleNotes: styleNotes.trim(),
+              }),
+            },
+            65_000
+          );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             if (data.needsUploadFallback) {
@@ -491,7 +517,17 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
             saveTarget: 'VIDEO_LEARN',
           });
         } catch (err: unknown) {
-          setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi học công thức từ link video.');
+          if (err instanceof Error && err.name === 'AbortError') {
+            setNeedsUploadPrompt({
+              titleHint: '',
+              refUrl: ytVideoUrl.trim(),
+            });
+            setErrorMsg(
+              'Máy chủ nguồn Facebook phản hồi quá chậm hoặc đang chặn tải tự động. Hãy bấm nút bên dưới để tải tệp .mp4 lên cho Gemini phân tích trực tiếp.'
+            );
+          } else {
+            setErrorMsg(err instanceof Error ? err.message : 'Lỗi khi học công thức từ link video.');
+          }
         } finally {
           setLoading(false);
         }
@@ -500,17 +536,21 @@ export function AiDraftModal({ isOpen, onClose, onApplyDraft, onBatchSaved }: Ai
 
       setLoading(true);
       try {
-        const res = await fetch('/api/ai/youtube-extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'GENERATE_DRAFT',
-            videoUrl: ytVideoUrl.trim(),
-            role: effectiveNonVideoRole,
-            region,
-            styleNotes: styleNotes.trim(),
-          }),
-        });
+        const res = await fetchWithTimeout(
+          '/api/ai/youtube-extract',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'GENERATE_DRAFT',
+              videoUrl: ytVideoUrl.trim(),
+              role: effectiveNonVideoRole,
+              region,
+              styleNotes: styleNotes.trim(),
+            }),
+          },
+          75_000
+        );
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.error || 'Không thể học công thức từ video YouTube này.');
