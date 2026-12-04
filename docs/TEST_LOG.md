@@ -926,3 +926,11 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 | 1 | **Kiểm thử Video Đa Nền Tảng, Ngưỡng 100 MB & Cobalt MP3 Fallback (`test_video_learning.ts`)**: Xác nhận `MAX_VIDEO_UPLOAD_BYTES === 100 * 1024 * 1024` (100 MB), chế độ `{ downloadMode: 'audio', audioFormat: 'mp3' }` gửi đúng `Api-Key` cho Cobalt & tự động fallback khi MP4 gốc vượt trần hoặc lỗi tải/xử lý | PASS (`38/38`) |
 | 2 | **Kiểm thử Hồi Quy Độc Lập**: `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`) | PASS (`100%`) |
 | 3 | **Kiểm định UI & Build**: `alert()` scan (`0`), `tsc --noEmit` (exit `0`), `npm run lint` (`0 errors`, 215 warnings cũ), `next build` (**91/91** trang tĩnh) | PASS (exit `0`) |
+
+### Chống trùng lặp Daily Harvester, sửa lỗi tiêu đề AI & sửa bộ lọc Nước chấm (`04/12/2026`)
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| 1 | **Kiểm thử Chống trùng & Lọc lỗi AI (`test_recipe_deduplication.ts`)**: `isCorruptRecipeTitle`, sửa regex `MockHeuristicProvider` không còn bắt nhầm dòng `"CHI TIẾT CHUẨN ĐẦU BẾP:"`, chuẩn hóa ngữ nghĩa + `dishId`, bỏ sinh slug đuôi số ngẫu nhiên ở `dailyHarvester.ts`, chuyển mặc định sang `REVIEW_QUEUE`, sửa bộ lọc `DIPPING_SAUCE` theo cột `role` chính xác & bảo mật `/api/editor/recipes/deduplicate` | PASS (`18/18`) |
+| 2 | **Kiểm thử Hồi Quy Toàn Hệ Thống**: `test_video_learning.ts` (`38/38 PASS`), `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`) | PASS (`100%`) |
+| 3 | **Kiểm định UI & Build**: 0 `alert()`/`confirm()` trong mã mới, `tsc --noEmit` (exit `0`), `npm run lint` (`0 errors`, 215 warnings cũ), `next build` (**92/92** trang tĩnh gồm `/api/editor/recipes/deduplicate`) | PASS (exit `0`) |

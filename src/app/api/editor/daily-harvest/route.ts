@@ -97,7 +97,9 @@ export async function POST(request: NextRequest) {
         ? 'REVIEW_QUEUE'
         : body.publishMode === 'AUTO_PUBLISH_REAL_PHOTO_ONLY'
         ? 'AUTO_PUBLISH_REAL_PHOTO_ONLY'
-        : 'AUTO_PUBLISH_IF_QUALIFIED';
+        : body.publishMode === 'AUTO_PUBLISH_IF_QUALIFIED'
+        ? 'AUTO_PUBLISH_IF_QUALIFIED'
+        : getDefaultHarvestPublishMode();
 
     if (body.action === 'SET_DEFAULT_MODE') {
       setDefaultHarvestPublishMode(publishMode);

@@ -23,6 +23,8 @@ import {
   UserPlus,
   Award,
   AlertCircle,
+  Loader2,
+  Layers,
 } from 'lucide-react';
 import { AiDraftModal } from '@/components/editor/AiDraftModal';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
@@ -70,6 +72,35 @@ const STATUS_LABELS: Record<string, { label: string; badge: string }> = {
   NEEDS_CHANGES: { label: 'Cần sửa đổi', badge: 'bg-orange-100 text-orange-800 border-orange-200' },
   ARCHIVED: { label: 'Lưu trữ', badge: 'bg-stone-200 text-stone-500 border-stone-300' },
 };
+
+interface DedupPlanPreview {
+  scannedCount: number;
+  skippedRevisionOrVariantCount: number;
+  duplicateGroupsCount: number;
+  duplicateRemoveCount: number;
+  corruptCount: number;
+  totalRemoveCount: number;
+  projectedRemainingCount: number;
+  corruptRecipes: Array<{ id: number; name: string; slug: string; role: string; status: string }>;
+  duplicateGroups: Array<{
+    key: string;
+    role: string;
+    keep: { id: number; name: string; slug: string; status: string; provenance: string };
+    removeCount: number;
+    remove: Array<{ id: number; name: string; slug: string; status: string }>;
+  }>;
+}
+
+interface DedupExecutionSummary {
+  scannedCount: number;
+  corruptRemoved: number;
+  duplicateGroupsMerged: number;
+  duplicateRowsRemoved: number;
+  totalRemoved: number;
+  orphanDishesRemoved: number;
+  typoFixedCount: number;
+  remainingActiveCount: number;
+}
 
 export default function EditorRecipesPage() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -175,6 +206,52 @@ export default function EditorRecipesPage() {
   };
 
   const [togglingBadgeKey, setTogglingBadgeKey] = useState<string | null>(null);
+  const [dedupScanning, setDedupScanning] = useState(false);
+  const [dedupExecuting, setDedupExecuting] = useState(false);
+  const [dedupPlan, setDedupPlan] = useState<DedupPlanPreview | null>(null);
+  const [dedupResult, setDedupResult] = useState<DedupExecutionSummary | null>(null);
+
+  const handleScanDuplicates = async () => {
+    try {
+      setActionError(null);
+      setDedupResult(null);
+      setDedupScanning(true);
+      const res = await fetch('/api/editor/recipes/deduplicate');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.plan) {
+        setDedupPlan(data.plan);
+      } else {
+        setActionError(data.error || 'Không thể quét danh sách món trùng.');
+      }
+    } catch {
+      setActionError('Lỗi kết nối khi quét công thức trùng lặp.');
+    } finally {
+      setDedupScanning(false);
+    }
+  };
+
+  const handleExecuteDeduplication = async () => {
+    try {
+      setActionError(null);
+      setDedupExecuting(true);
+      const res = await fetch('/api/editor/recipes/deduplicate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.result) {
+        setDedupResult(data.result);
+        setDedupPlan(null);
+        await fetchRecipes();
+      } else {
+        setActionError(data.error || 'Không thể xóa công thức trùng lặp lúc này.');
+      }
+    } catch {
+      setActionError('Lỗi kết nối khi dọn dẹp công thức trùng lặp.');
+    } finally {
+      setDedupExecuting(false);
+    }
+  };
 
   const handleToggleBadge = async (
     id: number,
@@ -380,8 +457,111 @@ export default function EditorRecipesPage() {
                 <option value="NEEDS_CHANGES">Cần sửa đổi</option>
                 <option value="ARCHIVED">Phiên bản lưu trữ</option>
               </select>
+
+              <button
+                type="button"
+                onClick={handleScanDuplicates}
+                disabled={dedupScanning || dedupExecuting}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 shrink-0"
+                title="Quét và dọn dẹp các công thức bị trùng lặp hoặc lỗi tiêu đề AI (chỉ ADMIN)"
+              >
+                {dedupScanning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5" />
+                )}
+                <span>{dedupScanning ? 'Đang quét...' : 'Quét & Lọc món trùng'}</span>
+              </button>
             </div>
           </div>
+
+          {dedupPlan && (
+            <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="font-extrabold text-rose-950 text-sm">
+                    {dedupPlan.totalRemoveCount > 0
+                      ? `Phát hiện ${dedupPlan.totalRemoveCount} công thức trùng / lỗi tiêu đề trên tổng ${dedupPlan.scannedCount} bài`
+                      : `Kho công thức sạch sẽ (${dedupPlan.scannedCount} bài duy nhất, 0 trùng lặp)`}
+                  </p>
+                  <p className="text-[#5C4A3A] mt-0.5">
+                    {dedupPlan.duplicateGroupsCount} nhóm món trùng ({dedupPlan.duplicateRemoveCount} bản dư) · {dedupPlan.corruptCount} bài lỗi tiêu đề · Sau khi dọn còn {dedupPlan.projectedRemainingCount} công thức duy nhất.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {dedupPlan.totalRemoveCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExecuteDeduplication}
+                      disabled={dedupExecuting}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs cursor-pointer disabled:opacity-60"
+                    >
+                      {dedupExecuting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {dedupExecuting
+                          ? 'Đang loại bỏ...'
+                          : `Loại bỏ ngay ${dedupPlan.totalRemoveCount} món trùng`}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDedupPlan(null)}
+                    className="px-3 py-2 rounded-xl bg-white border border-stone-200 text-stone-700 font-semibold hover:bg-stone-50 cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+
+              {dedupPlan.totalRemoveCount > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+                  {dedupPlan.corruptRecipes.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-white border border-rose-200">
+                      <p className="font-bold text-rose-800">
+                        Lỗi tiêu đề AI ({dedupPlan.corruptRecipes.length} bài — xóa hoàn toàn)
+                      </p>
+                      <p className="text-[11px] text-stone-600 mt-0.5">
+                        IDs: {dedupPlan.corruptRecipes.map((r) => `#${r.id} "${r.name}"`).join(', ')}
+                      </p>
+                    </div>
+                  )}
+                  {dedupPlan.duplicateGroups.map((g) => (
+                    <div key={g.key} className="p-2.5 rounded-xl bg-white border border-rose-200">
+                      <p className="font-bold text-emerald-800">
+                        Giữ #{g.keep.id} — {g.keep.name} ({g.role})
+                      </p>
+                      <p className="text-[11px] text-rose-700 mt-0.5">
+                        Loại {g.removeCount} bản: {g.remove.map((r) => `#${r.id}`).join(', ')}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {dedupResult && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>
+                  <strong>Đã dọn sạch {dedupResult.totalRemoved} công thức</strong> ({dedupResult.duplicateRowsRemoved} bản trùng trong {dedupResult.duplicateGroupsMerged} nhóm + {dedupResult.corruptRemoved} bài lỗi tên), sửa {dedupResult.typoFixedCount} lỗi chính tả, dọn {dedupResult.orphanDishesRemoved} món gốc thừa. Kho hiện còn <strong>{dedupResult.remainingActiveCount}</strong> công thức duy nhất!
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDedupResult(null)}
+                className="text-emerald-800 font-bold underline cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Recipe Cards List */}

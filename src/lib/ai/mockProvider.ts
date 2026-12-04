@@ -4,6 +4,7 @@
 // để bóc tách đúng nguyên liệu thực tế (khớp Bảng FCT Viện Dinh Dưỡng & Giá Bách Hóa Xanh).
 
 import type { AiProvider, AiCompletionOptions, AiCompletionResult } from './types';
+import { isCorruptRecipeTitle } from '../recipes/deduplicate';
 
 interface HeuristicIngredientSpec {
   name: string;
@@ -719,13 +720,16 @@ export class MockHeuristicProvider implements AiProvider {
 
     if (options.jsonMode) {
       if (promptLower.includes('soạn thảo') || promptLower.includes('công thức') || promptLower.includes('recipe')) {
-        // Trích xuất tên món nếu có
+        // Trích xuất tên món nếu có (khớp chính xác nhãn tên món, tránh bắt nhầm dòng tiêu đề prompt)
         let matchedName = 'Thịt ba chỉ kho tiêu đậm đà';
-        const titleMatch = options.prompt.match(
-          /(?:tên gợi ý\s*\/\s*tiêu đề gốc|tên món ăn|tên món|dish|công thức)(?:\s*:\s*|\s+cho\s+)?([^\n]+)/i
-        );
+        const titleMatch =
+          options.prompt.match(/(?:tên gợi ý\s*\/\s*tiêu đề gốc|tên món ăn|tên món)\s*:\s*([^\n]+)/i) ||
+          options.prompt.match(/món\s+"([^"]+)"/i);
         if (titleMatch && titleMatch[1]) {
-          matchedName = titleMatch[1].trim();
+          const candidate = titleMatch[1].trim();
+          if (candidate.length >= 3 && !isCorruptRecipeTitle(candidate)) {
+            matchedName = candidate;
+          }
         }
 
         const smartSpec = buildSmartVietnameseRecipeFromTitle(matchedName, options.prompt);

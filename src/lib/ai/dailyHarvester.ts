@@ -15,12 +15,17 @@ import {
   recipeTags,
   users,
 } from '@/lib/db/schema';
-import { eq, inArray, desc, sql } from 'drizzle-orm';
+import { and, eq, inArray, desc, ne, sql } from 'drizzle-orm';
 import {
   generateRecipeDraft,
   resolveSmartDishIllustration,
   type AiRecipeDraftPayload,
 } from './recipeDraftGenerator';
+import {
+  canonicalizeRecipeTitle,
+  isCorruptRecipeTitle,
+  stripRandomNumericSlugSuffix,
+} from '@/lib/recipes/deduplicate';
 import { calculateRecipeNutrition } from '@/lib/nutrition/calculator';
 import { VIETNAMESE_RETAIL_PRICE_DICTIONARY, calculateRecipeRealCost } from '@/lib/recipes/priceDictionary';
 import { VIETNAMESE_STANDARD_FCT } from '@/lib/nutrition/seedData';
@@ -32,7 +37,7 @@ export type HarvestPublishMode =
   | 'AUTO_PUBLISH_REAL_PHOTO_ONLY'
   | 'AUTO_PUBLISH_IF_QUALIFIED';
 
-let currentDefaultPublishMode: HarvestPublishMode = 'AUTO_PUBLISH_IF_QUALIFIED';
+let currentDefaultPublishMode: HarvestPublishMode = 'REVIEW_QUEUE';
 
 export function getDefaultHarvestPublishMode(): HarvestPublishMode {
   return currentDefaultPublishMode;
@@ -95,7 +100,7 @@ export const CURATED_RECIPE_SOURCES: CuratedRecipeSource[] = [
     strengths: 'Định lượng bằng gam/ml cực kỳ chuẩn xác, kỹ thuật khử mùi tanh và canh độ lửa bài bản.',
     defaultStyleNotes: 'Chuẩn kỹ thuật đầu bếp Hướng Nghiệp Á Âu, sơ chế khử mùi kỹ, tỷ lệ gia vị chính xác.',
     curatedDishes: [
-      { title: 'Cábasa kho tộ tiêu xanh miền Tây', role: 'MAIN', region: 'Miền Nam' },
+      { title: 'Cá basa kho tộ tiêu xanh miền Tây', role: 'MAIN', region: 'Miền Nam' },
       { title: 'Sườn non kho thơm (dứa) chua ngọt mềm rục', role: 'MAIN', region: 'Miền Nam' },
       { title: 'Canh gà lá giang chua thanh giải nhiệt', role: 'SOUP', region: 'Miền Nam' },
       { title: 'Mực ống xào cần tỏi hành tây giòn ngọt', role: 'SIDE', region: 'Toàn quốc' },
@@ -504,7 +509,7 @@ export async function runDailyCuratedHarvest(options: {
   await repairExistingHarvestedRecipes();
 
   const publishMode: HarvestPublishMode =
-    options.publishMode || currentDefaultPublishMode || 'AUTO_PUBLISH_IF_QUALIFIED';
+    options.publishMode || currentDefaultPublishMode || 'REVIEW_QUEUE';
   if (options.publishMode) {
     currentDefaultPublishMode = options.publishMode;
   }
@@ -522,24 +527,65 @@ export async function runDailyCuratedHarvest(options: {
     authorId = adminOrEditor?.id ?? 1;
   }
 
-  // 2. Lấy toàn bộ tên món & slug đã có trong DB để chống trùng lặp 100%
+  // 2. Lấy toàn bộ tên món, slug & dishId đã có (trừ bản ARCHIVED) để chống trùng lặp tuyệt đối
   const existingRecipes = await db
     .select({
       slug: recipes.slug,
       name: recipes.name,
+      role: recipes.role,
+      dishId: recipes.dishId,
       sourceAttribution: recipes.sourceAttribution,
     })
-    .from(recipes);
+    .from(recipes)
+    .where(ne(recipes.status, 'ARCHIVED'));
+
+  const existingDishesList = await db
+    .select({
+      slug: dishes.slug,
+      name: dishes.name,
+    })
+    .from(dishes);
 
   const existingSlugs = new Set(existingRecipes.map((r) => r.slug.toLowerCase()));
-  const existingNormalizedNames = new Set(
-    existingRecipes.map((r) => slugify(r.name))
+  const existingBaseSlugs = new Set(
+    existingRecipes.map((r) => stripRandomNumericSlugSuffix(r.slug))
+  );
+  const existingCanonicalTitles = new Set(
+    existingRecipes.map((r) => canonicalizeRecipeTitle(r.name)).filter(Boolean)
+  );
+  const existingDishCanonicalTitles = new Set(
+    existingDishesList.map((d) => canonicalizeRecipeTitle(d.name)).filter(Boolean)
+  );
+  const existingDishRoleKeys = new Set(
+    existingRecipes
+      .filter((r) => r.dishId !== null)
+      .map((r) => `${r.role}::${r.dishId}`)
   );
   const existingSources = new Set(
     existingRecipes
       .map((r) => (r.sourceAttribution || '').toLowerCase().trim())
       .filter(Boolean)
   );
+
+  const isAlreadyCollectedTitle = (rawTitle: string): boolean => {
+    const candidateSlug = slugify(rawTitle);
+    const candidateCanon = canonicalizeRecipeTitle(rawTitle);
+    if (
+      existingSlugs.has(candidateSlug) ||
+      existingBaseSlugs.has(candidateSlug) ||
+      (candidateCanon.length > 0 &&
+        (existingCanonicalTitles.has(candidateCanon) ||
+          existingDishCanonicalTitles.has(candidateCanon)))
+    ) {
+      return true;
+    }
+    for (const s of existingSlugs) {
+      if (s === candidateSlug || s.startsWith(`${candidateSlug}-`)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   // 3. Xây dựng danh sách ứng viên từ các nguồn được chọn
   const selectedSources =
@@ -583,8 +629,7 @@ export async function runDailyCuratedHarvest(options: {
     for (const src of selectedSources) {
       const dish = src.curatedDishes[i];
       if (!dish) continue;
-      const candidateSlug = slugify(dish.title);
-      if (existingSlugs.has(candidateSlug) || existingNormalizedNames.has(candidateSlug)) {
+      if (isAlreadyCollectedTitle(dish.title)) {
         skippedDuplicates.push(dish.title);
         continue;
       }
@@ -631,7 +676,34 @@ export async function runDailyCuratedHarvest(options: {
         clientId: 'daily-harvester',
       });
 
+      if (draftRes.isFallback) {
+        errors.push(
+          `${cand.title || cand.sourceUrl}: Bỏ qua do AI tạm dùng chế độ Heuristic dự phòng.`
+        );
+        continue;
+      }
+
       const draft = draftRes.draft;
+      if (isCorruptRecipeTitle(draft.name)) {
+        errors.push(
+          `${cand.title || cand.sourceUrl}: Tiêu đề AI tạo ra không hợp lệ ("${draft.name}").`
+        );
+        continue;
+      }
+
+      const baseSlug = slugify(draft.name) || `mon-ngon-${Date.now()}`;
+      const draftCanonical = canonicalizeRecipeTitle(draft.name);
+      const dishCanonical = canonicalizeRecipeTitle(draft.dishName || draft.name);
+      if (
+        existingSlugs.has(baseSlug) ||
+        existingBaseSlugs.has(baseSlug) ||
+        (draftCanonical.length > 0 && existingCanonicalTitles.has(draftCanonical)) ||
+        (dishCanonical.length > 0 && existingDishCanonicalTitles.has(dishCanonical))
+      ) {
+        skippedDuplicates.push(draft.name);
+        continue;
+      }
+
       const quality = evaluateFoodAndRecipeQuality(draft);
 
       // Quyết định trạng thái xuất bản ban đầu theo chế độ của Admin
@@ -648,14 +720,7 @@ export async function runDailyCuratedHarvest(options: {
         ? 'PUBLISHED'
         : 'SUBMITTED';
 
-      // Lưu vào PostgreSQL
-      const baseSlug = slugify(draft.name) || `mon-ngon-${Date.now()}`;
-      let finalSlug = baseSlug;
-      if (existingSlugs.has(finalSlug)) {
-        finalSlug = `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`;
-      }
-      existingSlugs.add(finalSlug);
-
+      const finalSlug = baseSlug;
       const dishSlug = slugify(draft.dishName || draft.name) || finalSlug;
       const resolvedHeroImage =
         draft.heroImage || resolveSmartDishIllustration(draft.name, draft.role);
@@ -670,6 +735,23 @@ export async function runDailyCuratedHarvest(options: {
 
         if (foundDish) {
           dishId = foundDish.id;
+          if (existingDishRoleKeys.has(`${draft.role}::${dishId}`)) {
+            return null;
+          }
+          const [existingSameDishRecipe] = await tx
+            .select({ id: recipes.id })
+            .from(recipes)
+            .where(
+              and(
+                eq(recipes.dishId, dishId),
+                eq(recipes.role, draft.role),
+                ne(recipes.status, 'ARCHIVED')
+              )
+            )
+            .limit(1);
+          if (existingSameDishRecipe) {
+            return null;
+          }
         } else {
           const [createdDish] = await tx
             .insert(dishes)
@@ -710,7 +792,7 @@ export async function runDailyCuratedHarvest(options: {
             reviewNotes: `Daily Harvester [${cand.sourceName}] · Điểm chất lượng: ${quality.score}/100 · Khớp thực phẩm: ${Math.round(quality.foodMatchRate * 100)}% · ${quality.hasRealPhoto ? 'Ảnh gốc bài viết' : 'Ảnh minh họa chuẩn nhóm món'}`,
             authorId,
           })
-          .returning({ id: recipes.id, slug: recipes.slug });
+          .returning({ id: recipes.id, slug: recipes.slug, dishId: recipes.dishId });
 
         if (draft.ingredients.length > 0) {
           await tx.insert(recipeIngredients).values(
@@ -775,6 +857,17 @@ export async function runDailyCuratedHarvest(options: {
 
         return insertedRecipe;
       });
+
+      if (!saved) {
+        skippedDuplicates.push(draft.name);
+        continue;
+      }
+
+      existingSlugs.add(finalSlug);
+      existingBaseSlugs.add(finalSlug);
+      if (draftCanonical) existingCanonicalTitles.add(draftCanonical);
+      if (dishCanonical) existingDishCanonicalTitles.add(dishCanonical);
+      if (saved.dishId) existingDishRoleKeys.add(`${draft.role}::${saved.dishId}`);
 
       // Tính toán dinh dưỡng Viện Dinh Dưỡng FCT & Kiểm định chốt Calo thực tế
       let caloriesPerServing: number | null = null;

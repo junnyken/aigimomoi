@@ -81,23 +81,9 @@ export async function searchPublishedRecipes(params: RecipeSearchParams = {}): P
     );
   }
 
-  // 2. Lọc vai trò bữa ăn (role)
+  // 2. Lọc vai trò bữa ăn (role) chính xác theo cột role để khớp 100% số đếm từng tab
   if (params.role && ALLOWED_ROLES.has(params.role)) {
-    if (params.role === 'DIPPING_SAUCE') {
-      conditions.push(
-        or(
-          sql`${recipes.role}::text = 'DIPPING_SAUCE'`,
-          ilike(recipes.name, '%nước chấm%'),
-          ilike(recipes.name, '%nước mắm%'),
-          ilike(recipes.name, '%kho quẹt%'),
-          ilike(recipes.name, '%mắm nêm%'),
-          ilike(recipes.name, '%muối ớt%'),
-          ilike(recipes.name, '%sốt chấm%')
-        )!
-      );
-    } else {
-      conditions.push(eq(recipes.role, params.role as MealRoleType));
-    }
+    conditions.push(eq(recipes.role, params.role as MealRoleType));
   }
 
   // 3. Lọc thời gian nấu tối đa (maxTime = prepTime + cookTime)

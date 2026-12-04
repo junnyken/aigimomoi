@@ -70,7 +70,7 @@ export function DailyHarvesterPanel({ onHarvestCompleted }: DailyHarvesterPanelP
   const [sources, setSources] = useState<CuratedSourceSummary[]>([]);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
   const [recentHarvested, setRecentHarvested] = useState<RecentHarvestedRow[]>([]);
-  const [publishMode, setPublishMode] = useState<HarvesterMode>('AUTO_PUBLISH_IF_QUALIFIED');
+  const [publishMode, setPublishMode] = useState<HarvesterMode>('REVIEW_QUEUE');
   const [maxItems, setMaxItems] = useState<number>(3);
   const [customUrlText, setCustomUrlText] = useState('');
   const [running, setRunning] = useState(false);
