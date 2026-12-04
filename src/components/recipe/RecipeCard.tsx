@@ -4,6 +4,7 @@ import type { PublicRecipeCard } from '@/lib/recipes/publicQueries';
 import { ROLE_LABELS, formatDuration, recipePath, isIllustrationImage } from '@/lib/recipes/labels';
 import { estimateDishCostVnd } from '@/lib/recipes/marketTips';
 import { formatPriceVND } from '@/lib/gating/pricing';
+import { SmartDishImage } from '@/components/ui/SmartDishImage';
 import { BookmarkButton } from './BookmarkButton';
 
 export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
@@ -18,12 +19,11 @@ export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
     <article className="group relative bg-[var(--color-surface-white)] border border-[var(--color-border-base)] rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all hover:-translate-y-1 flex flex-col focus-within:ring-2 focus-within:ring-[var(--color-brand-primary)]">
       <div className="relative w-full h-48 bg-[var(--color-surface-raised)] overflow-hidden">
         {recipe.heroImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <SmartDishImage
             src={recipe.heroImage}
             alt=""
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            loading="lazy"
+            sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full items-center justify-center text-[var(--color-text-muted)]">
@@ -34,7 +34,7 @@ export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
           {ROLE_LABELS[recipe.role] ?? recipe.role}
         </span>
         {recipe.heroImage && isIllustration && (
-          <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-medium bg-black/60 text-white/95 backdrop-blur-xs shadow-xs z-10">
+          <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded text-[11px] font-medium bg-black/65 text-white/95 backdrop-blur-xs shadow-xs z-10">
             Ảnh minh họa
           </span>
         )}
@@ -79,7 +79,7 @@ export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
         <p className="text-sm text-[var(--color-text-secondary)] line-clamp-2 mb-4 flex-1">{recipe.shortDescription}</p>
 
         <div className="pt-3 border-t border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-muted)]">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 tabular-nums">
             <span className="inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5" aria-hidden="true" />
               {formatDuration(recipe.totalTimeMinutes)}
@@ -89,7 +89,7 @@ export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
               {recipe.baseServings} người
             </span>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
             {costEst.formattedPerServing && (
               <span
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold text-[11px]"
@@ -111,7 +111,7 @@ export function RecipeCard({ recipe }: { recipe: PublicRecipeCard }) {
           </div>
           {recipe.source === 'COMMUNITY' && (
             <span
-              className={`font-semibold ${recipe.isFree ? 'text-emerald-600' : 'text-amber-700'}`}
+              className={`font-semibold tabular-nums ${recipe.isFree ? 'text-emerald-600' : 'text-amber-700'}`}
               data-testid="recipe-price-tag"
             >
               {formatPriceVND(recipe.price)}

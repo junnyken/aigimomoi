@@ -29,6 +29,7 @@ import { buildMealQuery } from "@/lib/meal/flowUrls";
 import { RecipeCard } from "@/components/recipe/RecipeCard";
 import { QuickRandomMealSpinner } from "@/components/meal/QuickRandomMealSpinner";
 import { HeroFoodScannerCard } from "@/components/nutrition/HeroFoodScannerCard";
+import { SmartDishImage } from "@/components/ui/SmartDishImage";
 
 const QUICK_MOOD_CHIPS = [
   {
@@ -356,12 +357,11 @@ export default function HomePage() {
               >
                 {/* Ảnh đại diện danh mục bắt mắt */}
                 <div className="relative h-24 sm:h-32 w-full overflow-hidden bg-[var(--color-surface-raised)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <SmartDishImage
                     src={cat.image}
                     alt={cat.title}
-                    loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    sizes="(max-width: 640px) 50vw, 25vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
                   <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
@@ -473,7 +473,10 @@ export default function HomePage() {
 
           <details className="group pt-2 border-t border-[var(--color-border-subtle)]">
             <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-bold text-[var(--color-brand-primary)] hover:underline select-none">
-              <span>📖 Xem chi tiết 3 kịch bản Calo chuẩn Viện Dinh Dưỡng (Giảm cân • Giữ dáng • Tăng cơ)</span>
+              <span className="inline-flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Xem chi tiết 3 kịch bản Calo chuẩn Viện Dinh Dưỡng (Giảm cân • Giữ dáng • Tăng cơ)</span>
+              </span>
               <span className="text-[10px] text-[var(--color-text-muted)] group-open:rotate-180 transition-transform">▼</span>
             </summary>
             <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -731,16 +734,15 @@ async function TodayMealTrayShowcase() {
               {/* Hình ảnh trực quan của món trong mâm cơm */}
               <div className="relative h-32 w-full bg-[var(--color-surface-raised)] overflow-hidden">
                 {dish.heroImage ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <SmartDishImage
                     src={dish.heroImage}
                     alt={dish.name}
-                    loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    sizes="(max-width: 640px) 100vw, 25vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-amber-50 to-orange-50/70 text-amber-700">
-                    <Droplets className="w-8 h-8 text-amber-500" />
+                    <Droplets className="w-8 h-8 text-amber-500" aria-hidden="true" />
                     <span className="text-[11px] font-semibold">Chén nước chấm pha chuẩn</span>
                   </div>
                 )}
@@ -754,8 +756,15 @@ async function TodayMealTrayShowcase() {
                   <h3 className="text-sm sm:text-base font-bold text-[var(--color-text-primary)] group-hover:text-[var(--color-brand-primary)] transition-colors line-clamp-1">
                     {dish.name}
                   </h3>
-                  <p className="text-xs text-[var(--color-text-secondary)] line-clamp-1 mt-0.5">
-                    {dish.spoonRatioFormula ? `🥄 ${dish.spoonRatioFormula}` : dish.shortDescription}
+                  <p className="text-xs text-[var(--color-text-secondary)] line-clamp-1 mt-0.5 flex items-center gap-1">
+                    {dish.spoonRatioFormula ? (
+                      <>
+                        <Utensils className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{dish.spoonRatioFormula}</span>
+                      </>
+                    ) : (
+                      <span className="truncate">{dish.shortDescription}</span>
+                    )}
                   </p>
                 </div>
 

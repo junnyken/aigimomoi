@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Clock, RefreshCw, ChefHat, UtensilsCrossed, ArrowRight, Flame, Droplets } from 'lucide-react';
 import type { MealDishSummary, MealSlotRole } from '@/lib/meal/mealQueries';
 import { formatDuration, recipePath, isIllustrationImage } from '@/lib/recipes/labels';
+import { SmartDishImage } from '@/components/ui/SmartDishImage';
 
 interface MealSlotCardProps {
   role: MealSlotRole;
@@ -84,12 +85,11 @@ export function MealSlotCard({ role, dish, servings, onSwapClick }: MealSlotCard
       {/* Hero Image */}
       <div className="relative w-full h-44 bg-[var(--color-surface-raised)] overflow-hidden">
         {dish.heroImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <SmartDishImage
             src={dish.heroImage}
             alt={dish.name}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            loading="lazy"
+            sizes="(max-width: 768px) 100vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (
           <div className="flex flex-col h-full items-center justify-center gap-2 text-[var(--color-text-muted)] px-4 text-center">

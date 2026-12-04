@@ -91,10 +91,13 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: websiteJsonLd }}
         />
         <I18nProvider>
+          <a href="#main-content" className="skip-link">
+            Chuyển đến nội dung chính
+          </a>
           <ServiceWorkerRegister />
           {/* Sticky Header */}
           <header className="sticky top-0 z-40 w-full bg-[var(--color-surface-white)] border-b border-[var(--color-border-base)] shadow-xs">
-            <div className="w-full lg:max-w-[95vw] xl:max-w-[92vw] mx-auto px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">
+            <div className="w-full lg:max-w-[95vw] xl:max-w-[92vw] mx-auto px-3.5 sm:px-5 py-2 sm:py-3 flex flex-col gap-1.5 sm:gap-2">
               <div className="flex items-center justify-between gap-2 sm:gap-3">
                 <Link href="/" className="flex flex-col no-underline shrink-0">
                   <div className="text-xl sm:text-2xl font-bold tracking-tight leading-none" data-no-i18n="true">
@@ -119,14 +122,18 @@ export default function RootLayout({
               </div>
 
               {/* Mobile Secondary Quick Bar (< md) — Không bao giờ bị chật trên màn hình điện thoại */}
-              <div className="flex md:hidden items-center justify-center border-t border-[var(--color-border-subtle)] pt-1.5">
+              <div className="flex md:hidden items-center justify-center border-t border-[var(--color-border-subtle)] pt-1">
                 <HeaderNav />
               </div>
             </div>
           </header>
 
           {/* Main Page Content (có padding bottom trên mobile để không cấn bottom bar) */}
-          <main className="flex-1 w-full lg:max-w-[88vw] xl:max-w-[85vw] mx-auto px-3.5 sm:px-6 py-6 sm:py-8 pb-24 md:pb-10 overflow-x-hidden">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 w-full lg:max-w-[88vw] xl:max-w-[85vw] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-24 md:pb-10 overflow-x-hidden focus:outline-none"
+          >
             {children}
           </main>
 

@@ -102,44 +102,44 @@ export default function SearchPage({ searchParams }: SearchPageProps) {
               href="/mon-an?tax=giam-can-it-calo"
               className="inline-flex items-center justify-center sm:justify-start gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold transition-all shadow-2xs"
             >
-              <Flame className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate">🥗 Giảm cân · Ít Calo</span>
+              <Flame className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+              <span className="truncate">Giảm cân · Ít Calo</span>
             </Link>
             <Link
               href="/mon-an?tax=tap-gym-tang-co"
               className="inline-flex items-center justify-center sm:justify-start gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold transition-all shadow-2xs"
             >
-              <Dumbbell className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="truncate">💪 Tập Gym · Giàu Đạm</span>
+              <Dumbbell className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+              <span className="truncate">Tập Gym · Giàu Đạm</span>
             </Link>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
               <Link
                 href="/mon-an?maxCalories=300&sort=calories_asc"
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold transition-all"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span className="truncate">≤ 300 kcal/phần</span>
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                <span className="truncate tabular-nums">≤ 300 kcal/phần</span>
               </Link>
               <Link
                 href="/mon-an?maxCalories=250&sort=calories_asc"
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-semibold transition-all"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                <span className="truncate">🩺 Thanh đạm (≤ 250 kcal)</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" aria-hidden="true" />
+                <span className="truncate tabular-nums">Thanh đạm (≤ 250 kcal)</span>
               </Link>
               <Link
                 href="/mon-an?maxTime=20&sort=quickest"
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-orange-50 hover:bg-orange-100 text-orange-900 border border-orange-200 text-xs font-semibold transition-all"
               >
-                <Clock className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                <span className="truncate">⚡ Nấu nhanh ≤ 20 phút</span>
+                <Clock className="w-3.5 h-3.5 text-orange-600 shrink-0" aria-hidden="true" />
+                <span className="truncate tabular-nums">Nấu nhanh ≤ 20 phút</span>
               </Link>
               <Link
                 href="/mon-an?nutrition=true"
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-xs font-semibold transition-all"
               >
-                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span className="truncate">✅ Có bảng Dinh dưỡng</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                <span className="truncate">Có bảng Dinh dưỡng</span>
               </Link>
               <Link
                 href="/mon-an"

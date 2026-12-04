@@ -20,6 +20,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Ingredient {
   id: number;
@@ -268,11 +269,18 @@ export default function EditorIngredientsPage() {
     }
   };
 
-  const handleDelete = async (id: number, name: string) => {
-    if (!confirm(`Bạn có chắc muốn xóa nguyên liệu "${name}"?`)) return;
+  const [pendingDeleteIng, setPendingDeleteIng] = useState<{ id: number; name: string } | null>(null);
+  const [deletingIng, setDeletingIng] = useState(false);
 
+  const handleDelete = (id: number, name: string) => {
+    setPendingDeleteIng({ id, name });
+  };
+
+  const executeDeleteIng = async () => {
+    if (!pendingDeleteIng) return;
+    setDeletingIng(true);
     try {
-      const res = await fetch(`/api/ingredients/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/ingredients/${pendingDeleteIng.id}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) {
         setSyncNotice(data.error || 'Lỗi xóa nguyên liệu');
@@ -281,6 +289,9 @@ export default function EditorIngredientsPage() {
       fetchIngredients();
     } catch {
       setSyncNotice('Đã có lỗi xảy ra khi xóa nguyên liệu.');
+    } finally {
+      setDeletingIng(false);
+      setPendingDeleteIng(null);
     }
   };
 
@@ -838,6 +849,20 @@ export default function EditorIngredientsPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteIng !== null}
+        title="Xóa nguyên liệu khỏi từ điển?"
+        description={
+          pendingDeleteIng
+            ? `Bạn có chắc chắn muốn xóa nguyên liệu "${pendingDeleteIng.name}"? Các công thức đang dùng có thể bị ảnh hưởng.`
+            : ''
+        }
+        confirmLabel="Xóa nguyên liệu"
+        loading={deletingIng}
+        onConfirm={executeDeleteIng}
+        onCancel={() => setPendingDeleteIng(null)}
+      />
     </div>
   );
 }

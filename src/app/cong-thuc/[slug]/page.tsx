@@ -2,7 +2,8 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { ArrowLeft, Clock, Flame, Gauge, Users, UtensilsCrossed, Tag, Store, Utensils, Droplets, ArrowRight, Wallet, ShieldCheck, Star } from 'lucide-react';
+import { ArrowLeft, Clock, Flame, Gauge, Users, UtensilsCrossed, Tag, Store, Utensils, Droplets, ArrowRight, Wallet, ShieldCheck, Star, ShoppingBasket, Snowflake, HelpCircle } from 'lucide-react';
+import { SmartDishImage } from '@/components/ui/SmartDishImage';
 import { getCurrentSlugForArchived, getPublishedRecipeBySlug, listPublishedRecipes } from '@/lib/recipes/public';
 import type { PublicRecipe } from '@/lib/recipes/publicQueries';
 import { RecipeCard } from '@/components/recipe/RecipeCard';
@@ -150,12 +151,12 @@ export default async function PublicRecipePage({ params }: PageParams) {
         <div className="flex flex-col">
           <div className="relative overflow-hidden rounded-3xl bg-[var(--color-surface-raised)] aspect-[4/3] shadow-sm">
             {rawRecipe.heroImage ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <SmartDishImage
                 src={rawRecipe.heroImage}
                 alt={rawRecipe.name}
-                className="h-full w-full object-cover"
-                fetchPriority="high"
+                priority
+                sizes="(max-width: 1024px) 100vw, 55vw"
+                className="object-cover"
               />
             ) : (
               <div className="flex h-full items-center justify-center text-[var(--color-text-muted)]">
@@ -218,8 +219,9 @@ export default async function PublicRecipePage({ params }: PageParams) {
                 )}
               </a>
               {rawRecipe.caloriesPerServing && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
-                  🔥 ~{rawRecipe.caloriesPerServing} kcal/người (Chuẩn VDD)
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold tabular-nums">
+                  <Flame className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                  ~{rawRecipe.caloriesPerServing} kcal/người (Chuẩn VDD)
                 </span>
               )}
             </div>
@@ -608,8 +610,11 @@ function RecommendedDippingSauceCard({ recipe }: { recipe: PublicRecipe }) {
         </h2>
       </div>
       <p className="text-sm font-bold text-[var(--color-text-primary)]">{sauceTitle}</p>
-      <div className="p-2.5 rounded-xl bg-[var(--color-surface-white)] border border-amber-200/80 text-xs text-amber-950 leading-relaxed">
-        <strong>🥄 Tỷ lệ muỗng:</strong> {sauceFormula}
+      <div className="p-2.5 rounded-xl bg-[var(--color-surface-white)] border border-amber-200/80 text-xs text-amber-950 leading-relaxed flex items-start gap-1.5">
+        <Utensils className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+        <span>
+          <strong>Tỷ lệ muỗng:</strong> {sauceFormula}
+        </span>
       </div>
       <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">{sauceNote}</p>
       <Link
@@ -638,14 +643,23 @@ function FreshnessAndStorageGuideCard({ recipe }: { recipe: PublicRecipe }) {
       </summary>
 
       <div className="mt-3 space-y-2 text-xs text-[var(--color-text-secondary)] leading-relaxed">
-        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70">
-          <strong className="text-emerald-900">🛒 Chọn mua:</strong> {guide.selectionTip}
+        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70 flex items-start gap-1.5">
+          <ShoppingBasket className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong className="text-emerald-900">Chọn mua:</strong> {guide.selectionTip}
+          </span>
         </div>
-        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70">
-          <strong className="text-emerald-900">❄️ Bảo quản:</strong> {guide.storageTip}
+        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70 flex items-start gap-1.5">
+          <Snowflake className="w-3.5 h-3.5 text-sky-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong className="text-emerald-900">Bảo quản:</strong> {guide.storageTip}
+          </span>
         </div>
-        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70">
-          <strong className="text-emerald-900">🔥 Giữ dưỡng chất:</strong> {guide.nutritionRetentionTip}
+        <div className="p-2.5 rounded-xl bg-white border border-emerald-200/70 flex items-start gap-1.5">
+          <Flame className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong className="text-emerald-900">Giữ dưỡng chất:</strong> {guide.nutritionRetentionTip}
+          </span>
         </div>
       </div>
     </details>
@@ -714,7 +728,10 @@ function RecipeSeoFaqSection({ recipe }: { recipe: PublicRecipe }) {
         id="recipe-faq-heading"
         className="text-sm sm:text-base font-bold text-[var(--color-text-primary)] flex items-center justify-between gap-2"
       >
-        <span>❓ Câu hỏi thường gặp về món {recipe.name}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <HelpCircle className="w-4 h-4 text-[var(--color-brand-primary)] shrink-0" aria-hidden="true" />
+          <span>Câu hỏi thường gặp về món {recipe.name}</span>
+        </span>
         <span className="text-[11px] font-normal text-[var(--color-text-muted)]">Bấm để xem giải đáp</span>
       </h2>
       <div className="space-y-2">

@@ -20,6 +20,7 @@ import {
   Layers,
   X,
 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface ContributorRecipe {
   id: number;
@@ -103,6 +104,8 @@ export default function ContributorDashboardPage() {
   const [selectedBundleRecipeIds, setSelectedBundleRecipeIds] = useState<number[]>([]);
   const [savingBundle, setSavingBundle] = useState(false);
   const [bundleError, setBundleError] = useState<string | null>(null);
+  const [pendingDeleteDraftId, setPendingDeleteDraftId] = useState<number | null>(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
 
   useEffect(() => {
     async function loadMyRecipes() {
@@ -218,9 +221,15 @@ export default function ContributorDashboardPage() {
     }
   };
 
-  const handleDeleteDraft = async (id: number) => {
-    if (!confirm('Bạn có chắc chắn muốn xóa bản nháp công thức này?')) return;
+  const handleDeleteDraft = (id: number) => {
+    setPendingDeleteDraftId(id);
+  };
+
+  const executeDeleteDraft = async () => {
+    if (pendingDeleteDraftId === null) return;
+    const id = pendingDeleteDraftId;
     setActionError(null);
+    setDeletingDraft(true);
     try {
       const res = await fetch(`/api/contribute/recipes/${id}`, { method: 'DELETE' });
       if (!res.ok) {
@@ -231,6 +240,9 @@ export default function ContributorDashboardPage() {
       setRecipes((prev) => prev.filter((r) => r.id !== id));
     } catch {
       setActionError('Không thể kết nối đến máy chủ.');
+    } finally {
+      setDeletingDraft(false);
+      setPendingDeleteDraftId(null);
     }
   };
 
@@ -755,6 +767,16 @@ export default function ContributorDashboardPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteDraftId !== null}
+        title="Xóa bản nháp công thức?"
+        description="Bạn có chắc chắn muốn xóa bản nháp công thức này? Thao tác này không thể hoàn tác."
+        confirmLabel="Xóa bản nháp"
+        loading={deletingDraft}
+        onConfirm={executeDeleteDraft}
+        onCancel={() => setPendingDeleteDraftId(null)}
+      />
     </div>
   );
 }

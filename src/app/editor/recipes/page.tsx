@@ -30,6 +30,7 @@ import { AiDraftModal } from '@/components/editor/AiDraftModal';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
 import { DailyHarvesterPanel } from '@/components/editor/DailyHarvesterPanel';
 import { YoutubeLearningPanel } from '@/components/editor/YoutubeLearningPanel';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Recipe {
   id: number;
@@ -110,6 +111,7 @@ export default function EditorRecipesPage() {
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [pendingDeleteRecipe, setPendingDeleteRecipe] = useState<{ id: number; name: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchRecipes = async () => {
@@ -139,11 +141,13 @@ export default function EditorRecipesPage() {
     return () => clearTimeout(timer);
   }, [searchTerm, selectedRole, selectedStatus]);
 
-  const handleDelete = async (id: number, name: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa bản nháp công thức "${name}"?`)) {
-      return;
-    }
+  const handleDelete = (id: number, name: string) => {
+    setPendingDeleteRecipe({ id, name });
+  };
 
+  const executeDeleteRecipe = async () => {
+    if (!pendingDeleteRecipe) return;
+    const { id } = pendingDeleteRecipe;
     try {
       setActionError(null);
       setDeletingId(id);
@@ -158,6 +162,7 @@ export default function EditorRecipesPage() {
       setActionError('Đã xảy ra lỗi khi kết nối máy chủ.');
     } finally {
       setDeletingId(null);
+      setPendingDeleteRecipe(null);
     }
   };
 
@@ -766,6 +771,20 @@ export default function EditorRecipesPage() {
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
         onBatchSaved={fetchRecipes}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteRecipe !== null}
+        title="Xóa bản nháp công thức?"
+        description={
+          pendingDeleteRecipe
+            ? `Bạn có chắc chắn muốn xóa bản nháp "${pendingDeleteRecipe.name}"? Thao tác này không thể hoàn tác.`
+            : ''
+        }
+        confirmLabel="Xóa bản nháp"
+        loading={pendingDeleteRecipe !== null && deletingId === pendingDeleteRecipe.id}
+        onConfirm={executeDeleteRecipe}
+        onCancel={() => setPendingDeleteRecipe(null)}
       />
     </div>
   );

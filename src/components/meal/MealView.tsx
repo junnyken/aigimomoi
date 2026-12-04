@@ -825,7 +825,7 @@ export function MealView({
                   <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 )}
                 <div>
-                  <strong className="block font-extrabold">🩺 {guardrail.title}</strong>
+                  <strong className="block font-extrabold">{guardrail.title}</strong>
                   <span className="text-[11px] sm:text-xs leading-relaxed">
                     {guardrail.message}
                   </span>
@@ -1066,24 +1066,24 @@ function MealNutritionCalculator({
               <button
                 type="button"
                 onClick={() => onRiceTypeChange('white')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums cursor-pointer transition-all ${
                   riceType === 'white'
                     ? 'bg-[var(--color-surface-white)] text-[var(--color-brand-primary)] shadow-2xs'
                     : 'text-[var(--color-text-secondary)]'
                 }`}
               >
-                🍚 Cơm trắng (130 kcal)
+                Cơm trắng (130 kcal)
               </button>
               <button
                 type="button"
                 onClick={() => onRiceTypeChange('brown')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums cursor-pointer transition-all ${
                   riceType === 'brown'
                     ? 'bg-[var(--color-surface-white)] text-[var(--color-brand-primary)] shadow-2xs'
                     : 'text-[var(--color-text-secondary)]'
                 }`}
               >
-                🌾 Cơm gạo lứt (110 kcal)
+                Cơm gạo lứt (110 kcal)
               </button>
             </div>
           </div>

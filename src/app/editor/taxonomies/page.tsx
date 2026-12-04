@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Plus, Tag, ArrowLeft, Trash2, AlertCircle, RefreshCw, Check, ShieldCheck } from 'lucide-react';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Taxonomy {
   id: number;
@@ -118,11 +119,18 @@ export default function EditorTaxonomiesPage() {
     }
   };
 
-  const handleDelete = async (id: number, name: string) => {
-    if (!confirm(`Bạn có chắc muốn xóa thẻ "${name}"?`)) return;
+  const [pendingDeleteTax, setPendingDeleteTax] = useState<{ id: number; name: string } | null>(null);
+  const [deletingTax, setDeletingTax] = useState(false);
 
+  const handleDelete = (id: number, name: string) => {
+    setPendingDeleteTax({ id, name });
+  };
+
+  const executeDeleteTax = async () => {
+    if (!pendingDeleteTax) return;
+    setDeletingTax(true);
     try {
-      const res = await fetch(`/api/taxonomies/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/taxonomies/${pendingDeleteTax.id}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Lỗi xóa phân loại');
@@ -131,6 +139,9 @@ export default function EditorTaxonomiesPage() {
       fetchTaxonomies();
     } catch {
       setError('Đã có lỗi xảy ra khi xóa phân loại');
+    } finally {
+      setDeletingTax(false);
+      setPendingDeleteTax(null);
     }
   };
 
@@ -293,6 +304,20 @@ export default function EditorTaxonomiesPage() {
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteTax !== null}
+        title="Xóa nhãn phân loại?"
+        description={
+          pendingDeleteTax
+            ? `Bạn có chắc chắn muốn xóa nhãn "${pendingDeleteTax.name}"? Các công thức gắn nhãn này sẽ mất thẻ lọc tương ứng.`
+            : ''
+        }
+        confirmLabel="Xóa nhãn"
+        loading={deletingTax}
+        onConfirm={executeDeleteTax}
+        onCancel={() => setPendingDeleteTax(null)}
+      />
     </div>
   );
 }

@@ -53,7 +53,8 @@ export function RoleFilterTabs({ currentRole = '', roleCounts = {}, totalCount =
               type="button"
               onClick={() => selectRole(key)}
               disabled={isPending}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 shrink-0 ${
+              aria-pressed={isActive}
+              className={`min-h-9 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:cursor-wait ${
                 isActive
                   ? 'bg-[var(--color-brand-primary)] text-white shadow-xs'
                   : 'bg-[var(--color-surface-white)] text-[var(--color-text-secondary)] border border-[var(--color-border-base)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)]'
@@ -62,7 +63,7 @@ export function RoleFilterTabs({ currentRole = '', roleCounts = {}, totalCount =
               <span>{label}</span>
               {count > 0 && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-full ${
                     isActive
                       ? 'bg-white/20 text-white'
                       : 'bg-[var(--color-surface-raised)] text-[var(--color-text-muted)]'

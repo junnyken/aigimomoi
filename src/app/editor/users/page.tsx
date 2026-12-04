@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminTopNav } from '@/components/editor/AdminTopNav';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface AdminUserItem {
   id: number;
@@ -100,6 +101,7 @@ export default function AdminUsersPage() {
     null
   );
   const [busyUserId, setBusyUserId] = useState<number | null>(null);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<AdminUserItem | null>(null);
 
   async function fetchUsers() {
     setLoading(true);
@@ -300,15 +302,13 @@ export default function AdminUsersPage() {
     }
   }
 
-  async function handleDeleteUser(user: AdminUserItem) {
-    if (
-      !confirm(
-        `Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản "${user.displayName}" (${user.email}) không?`
-      )
-    ) {
-      return;
-    }
+  function handleDeleteUser(user: AdminUserItem) {
+    setPendingDeleteUser(user);
+  }
 
+  async function executeDeleteUser() {
+    if (!pendingDeleteUser) return;
+    const user = pendingDeleteUser;
     setBusyUserId(user.id);
     setFeedback(null);
     try {
@@ -327,6 +327,7 @@ export default function AdminUsersPage() {
       setFeedback({ type: 'error', message: 'Lỗi kết nối khi xóa tài khoản.' });
     } finally {
       setBusyUserId(null);
+      setPendingDeleteUser(null);
     }
   }
 
@@ -938,6 +939,20 @@ export default function AdminUsersPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteUser !== null}
+        title="Xóa vĩnh viễn tài khoản?"
+        description={
+          pendingDeleteUser
+            ? `Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản "${pendingDeleteUser.displayName}" (${pendingDeleteUser.email}) không? Hành động này sẽ gỡ quyền đăng nhập ngay lập tức.`
+            : ''
+        }
+        confirmLabel="Xóa tài khoản"
+        loading={pendingDeleteUser !== null && busyUserId === pendingDeleteUser.id}
+        onConfirm={executeDeleteUser}
+        onCancel={() => setPendingDeleteUser(null)}
+      />
     </div>
   );
 }

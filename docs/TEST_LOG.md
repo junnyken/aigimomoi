@@ -934,3 +934,11 @@ Kiểm tra tài liệu/skill (script read-only, 8 nhóm):
 | 1 | **Kiểm thử Chống trùng & Lọc lỗi AI (`test_recipe_deduplication.ts`)**: `isCorruptRecipeTitle`, sửa regex `MockHeuristicProvider` không còn bắt nhầm dòng `"CHI TIẾT CHUẨN ĐẦU BẾP:"`, chuẩn hóa ngữ nghĩa + `dishId`, bỏ sinh slug đuôi số ngẫu nhiên ở `dailyHarvester.ts`, chuyển mặc định sang `REVIEW_QUEUE`, sửa bộ lọc `DIPPING_SAUCE` theo cột `role` chính xác & bảo mật `/api/editor/recipes/deduplicate` | PASS (`18/18`) |
 | 2 | **Kiểm thử Hồi Quy Toàn Hệ Thống**: `test_video_learning.ts` (`38/38 PASS`), `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`) | PASS (`100%`) |
 | 3 | **Kiểm định UI & Build**: 0 `alert()`/`confirm()` trong mã mới, `tsc --noEmit` (exit `0`), `npm run lint` (`0 errors`, 215 warnings cũ), `next build` (**92/92** trang tĩnh gồm `/api/editor/recipes/deduplicate`) | PASS (exit `0`) |
+
+### Đợt Đánh Bóng UX-UI Theo Chuẩn `ui-ux-pro-max` (`04/12/2026`)
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| 1 | **Font, Token & Accessibility (`globals.css`, `layout.tsx`)**: Sửa lỗi nạp `var(--font-be-vietnam-pro)`, thêm token `--color-danger-*`, bật toàn cục `:focus-visible`, `@media (prefers-reduced-motion: reduce)`, `min-h-dvh`, `touch-action: manipulation` và `.skip-link` chuyển tới `#main-content` | PASS |
+| 2 | **`SmartDishImage` (`next/image`), `ConfirmDialog` & Skeleton `loading.tsx`**: Tối ưu ảnh món ăn trên `RecipeCard`, `/cong-thuc/[slug]`, `page.tsx`, `MealSlotCard`; loại bỏ toàn bộ `5` hàm `window.confirm()` còn lại bằng `<ConfirmDialog>` (`0` `alert()`/`confirm()` toàn repo); bổ sung `5` file `loading.tsx` cho các tuyến chính; bỏ emoji trùng lặp cạnh SVG icon; lưu `design-system/an-gi-mom/MASTER.md` | PASS |
+| 3 | **Kiểm thử & Build Toàn Repo**: `test_recipe_deduplication.ts` (`18/18 PASS`), `test_video_learning.ts` (`38/38 PASS`), `test_youtube_learning.ts` (`27/27 PASS`), `test_data_honesty.ts` (`38/38 PASS`), `npm run test:security` (`66/66 PASS`), `tsc --noEmit` (exit `0`), `npm run lint` (`0 errors`, 215 warnings cũ), `next build` (**92/92** trang) | PASS (exit `0`) |
